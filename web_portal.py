@@ -16,6 +16,8 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import diner_pass
+from group_orders import GroupOrders, packing_list
+from group_portal import render_groups
 
 from customer_accounts import Accounts, SECURITY_QUESTIONS, MIN_PASSWORD_LENGTH
 from customer_services import ACTION_LABELS, CustomerServices
@@ -49,7 +51,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=9"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=10"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -252,7 +254,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                        f'{html.escape(row["deal_name"])} • £{int(row["price"]):,}')
         description += pass_reward_line(row)
         reorder = ''
-        if can_reorder and row["status"] == "paid":
+        if can_reorder and row["status"] == "paid" and not packing_list(orders.items(row)):
             payload = html.escape(json.dumps({item["key"]: int(item["quantity"]) for item in orders.items(row)}, separators=(",", ":")), quote=True)
             mode = html.escape(row.get("fulfillment_type") or "delivery", quote=True)
             reorder = f'<button class="secondary reorder-button" type="button" data-reorder="{payload}" data-mode="{mode}">Order Again</button>'
@@ -295,6 +297,13 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                          if birthday_discount else "")
         voucher_line = (f'<br>🎫 Voucher ({html.escape(active.get("voucher_code") or "reward")}): '
                         f'<strong>−£{voucher_discount:,}</strong>' if active.get("voucher_code") else "")
+        group_packing = packing_list(orders.items(active))
+        group_note = ""
+        if group_packing:
+            grouped = "".join(f'<li><strong>{html.escape(person["name"])}</strong> · '
+                              f'{html.escape(", ".join(person["meals"]))}</li>' for person in group_packing)
+            fries = "<p>Includes free fries to share.</p>" if len(group_packing) >= 3 else ""
+            group_note = f"<ul>{grouped}</ul>{fries}"
         order_form = (
             f'<div class="notice order-status" data-order-id="{active["id"]}" data-order-status="{active["status"]}">'
             f'<strong>Order #{active["id"]}: {labels[active["status"]]}</strong><br>'
@@ -304,7 +313,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
             f'{discount_line}{birthday_line}{voucher_line}<br>{charge_label}: {"FREE" if delivery_fee == 0 else f"£{delivery_fee:,}"}'
             f'<br><strong>Total owed: £{int(active["price"]):,}</strong><br>'
             f'{"At the Casey’s Diner counter" if instore else "Collection: Casey’s Diner" if pickup else "Delivery location: " + html.escape(active["postal"])}'
-            f'{driver}{note}{pass_reward_line(active)}</div><div id="status-toast" role="status"></div><script src="/delivery.js" defer></script>'
+            f'{driver}{note}{group_note}{pass_reward_line(active)}</div><div id="status-toast" role="status"></div><script src="/delivery.js" defer></script>'
         )
     elif fee:
         order_form = f'''<div class="debt-warning"><strong>⚠️ £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee from delivery order #{int(fee["order_id"])}.<br><br>New deliveries are unavailable until diner staff mark this fee as paid or waived.</div>'''
@@ -491,7 +500,7 @@ def leaderboard_section(board: dict) -> str:
 def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shifts: StaffShifts,
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
-                  service_token: str) -> str:
+                  service_token: str, groups=None, group_token="") -> str:
     recent = "".join(f'<div class="sale"><div><strong>{html.escape(str(s["deal_name"]))}</strong><br><small>{_sale_date(s["created_at"])}</small></div><span>+{int(s["loyalty_points"])} point(s)</span></div>' for s in customer.get("recent_sales", [])) or '<div class="notice">No recent visits to show.</div>'
     recovery = '' if accounts.has_security(customer['customer_key']) else f'''<section class="notice"><strong>Protect your password recovery</strong><p>This older account needs a memorable question. Set it now so you can reset your own password later.</p><form method="post" action="/set-security"><input type="hidden" name="security_request_key" value="{html.escape(security_token, quote=True)}"><select name="security_question" required><option value="" disabled selected>Choose a memorable question</option>{question_options()}</select><input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required><button type="submit">Save Memorable Answer</button></form></section>'''
     fee = orders.outstanding_fee(customer["customer_key"])
@@ -596,6 +605,10 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     sync_data = (f' data-action-id="{int(latest_action["id"])}" data-action-status="{latest_action["status"]}"' if latest_action else '')
     sync_data += (f' data-reward-id="{int(latest_reward["id"])}" data-reward-status="{latest_reward["status"]}"' if latest_reward else '')
     pass_state = orders.diner_pass_status(customer["customer_key"])
+    groups = groups or []
+    invite_count = sum(group["my_state"] == "invited" for group in groups)
+    delivery_open = bool(drivers and service["mode"] not in ("closed", "pickup_only", "delivery_paused"))
+    group_html = render_groups(groups, customer["customer_key"], group_token, delivery_open, membership["delivery_fee"])
     account_tabs = (
         ("home", "⌂", "Home"),
         ("order", "☰", "Order"),
@@ -625,11 +638,18 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <button class="pass-shortcut" type="button" data-tab-target="pass">
           <span><strong>Diner Pass</strong><small>Build your free meal</small></span><b data-pass-home-count>{pass_state["stamps"]} / 4</b>
         </button>
+        <button class="friends-shortcut" type="button" data-tab-target="order" data-group-focus>
+          <strong>Order With Friends</strong><span id="friends-invite-count" aria-live="polite">{"Invites waiting · " + str(invite_count) if invite_count else ""}</span>
+        </button>
         <div class="member-actions"><button type="button" data-tab-target="order" data-order-mode="pickup"><span>🛍️ Click &amp; Collect</span><small>Order ahead and collect</small></button><button type="button" data-tab-target="order" data-order-mode="delivery" {'disabled aria-disabled="true"' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else ''}><span>🛵 Delivery</span><small>{'Currently unavailable' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else 'Casey’s Diner to your door'}</small></button></div>
         <div class="quick-actions"><button type="button" class="quick-action" data-tab-target="order" data-order-history>My orders</button><button type="button" class="quick-action" data-tab-target="visits">My visits</button></div>
         <div class="order-sync-anchor" hidden>{quick_order}</div>{help_centre}
       </div>
-      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order">{delivery_section(customer, orders, shifts, services, order_token)}</div>
+      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order"><details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
+        <summary>Order With Friends</summary>
+        <p>Invite Casey’s accounts and place one order for the table.</p>
+        <div id="friends-content">{group_html}</div>
+      </details>{delivery_section(customer, orders, shifts, services, order_token)}</div>
       <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{raffle_section(customer, raffles, raffle_token)}</div>
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">{loyalty}</div>
       <div class="app-view" data-app-view="pass" id="panel-pass" role="tabpanel" aria-labelledby="tab-pass">{pass_panel(pass_state)}</div>
@@ -676,6 +696,7 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
     )
     # Refund reservations from the retired physical card-pack program.
     claims.retire_pending()
+    friend_orders = GroupOrders(orders)
     form_secret = secrets.token_bytes(32)
 
     def signature(owner: str, token: str) -> str:
@@ -766,7 +787,8 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             self.send_html(200, customer_page(
                 customer, claims, orders, shifts, accounts, raffles, services,
                 make_form_token(owner), make_form_token(owner), make_form_token(owner),
-                make_form_token(owner), make_form_token(owner)
+                make_form_token(owner), make_form_token(owner),
+                friend_orders.view(owner), make_form_token(owner)
             ))
 
         def do_GET(self) -> None:  # noqa: N802
@@ -820,6 +842,13 @@ app.querySelectorAll("[data-tab-target]").forEach(control => control.addEventLis
         mode.value = control.dataset.orderMode;
         mode.dispatchEvent(new Event("change"));
     }
+    if (control.hasAttribute("data-group-focus")) {
+        const group = document.getElementById("friends-panel");
+        if (group) {
+            group.open = true;
+            group.scrollIntoView({block:"start"});
+        }
+    }
     if (control.hasAttribute("data-pass-use")) {
         const reward = document.getElementById("use-diner-pass");
         if (reward) {
@@ -848,6 +877,27 @@ tabs.forEach((tab, index) => tab.addEventListener("keydown", event => {
     navigate(tabs[next].dataset.tabTarget);
     tabs[next].focus();
 }));
+const friends = document.getElementById("friends-content");
+const inviteCount = document.getElementById("friends-invite-count");
+let lastGroupRevision;
+if (friends && inviteCount) {
+    const refreshGroups = async () => {
+        try {
+            const response = await fetch("/group-orders-status", {cache:"no-store"});
+            if (!response.ok) return;
+            const data = await response.json();
+            inviteCount.textContent = data.invites ? "Invites waiting (" + data.invites + ")" : "";
+            const editing = friends.contains(document.activeElement) ||
+                Array.from(friends.querySelectorAll("input, select")).some(field =>
+                    field.tagName === "SELECT" ? field.selectedIndex !== 0 : field.value !== field.defaultValue);
+            if (!editing && lastGroupRevision !== data.revision) {
+                friends.innerHTML = data.html;
+                lastGroupRevision = data.revision;
+            }
+        } catch (error) {}
+    };
+    setInterval(refreshGroups, 6000);
+}
 const passPanel = app.querySelector(".pass-panel");
 const passCount = app.querySelector("[data-pass-home-count]");
 const passOrderForm = app.querySelector(".delivery-form");
@@ -909,6 +959,19 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                                       "confirmed": raffle["confirmed_numbers"],
                                       "pending": raffle["pending_numbers"]}
                                      if raffle else {"id": None, "status": "none", "confirmed": 0, "pending": 0}))
+            elif path == "/group-orders-status":
+                owner = self.owner()
+                customer = db.get_customer(owner) if owner else None
+                if not customer:
+                    self.send_json(401, {"error": "login_required"})
+                    return
+                groups = friend_orders.view(owner)
+                delivery_open = bool(shifts.drivers_available() and orders.service_mode()["mode"] in ("open", "busy"))
+                fee = customer["membership"]["delivery_fee"]
+                rendered = render_groups(groups, owner, make_form_token(owner), delivery_open, fee)
+                revision = hashlib.sha256(repr((groups, delivery_open, fee)).encode()).hexdigest()
+                self.send_json(200, {"invites": sum(g["my_state"] == "invited" for g in groups),
+                                     "html": rendered, "revision": revision})
             elif path == "/diner-pass-status":
                 owner = self.owner()
                 if not owner:
@@ -1060,6 +1123,14 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     result = raffles.request(owner, numbers, key)
                     chosen = ", ".join(str(number) for number in result["numbers"])
                     self.send_html(200, page("Raffle numbers reserved", f'''<section class="card"><div class="label">🎟️ RAFFLE REQUEST #{int(result["id"])}</div><h1>Your numbers are reserved</h1><p><strong>{chosen}</strong></p><p>Total to pay: <strong>£{int(result["total_price"]):,}</strong></p><div class="notice">Please pay diner staff in-store. Your numbers will enter the draw once staff confirm your payment.</div><a class="back" href="/account#raffle">Back to the raffle</a></section>'''))
+                elif path == "/group-order":
+                    owner = self.owner()
+                    if not owner or not valid_form_token(owner, data.get("group_token", "")):
+                        raise ValueError("Refresh your account before changing a group order.")
+                    friend_orders.change(owner, data.get("group_action", ""), data,
+                                                   shifts.drivers_available())
+                    self.redirect("/account#order")
+                    return
                 elif path == "/order":
                     owner = self.owner()
                     if not owner:

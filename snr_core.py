@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import sqlite3
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -443,7 +444,7 @@ class SNRDatabase:
 
     def record_sale(
         self, customer_name: str, deal_key: str, staff_id: str, staff_name: str,
-        source_ref: str | None = None, price_override: int | None = None,
+        source_ref: str | None = None, price_override: int | None = None, *, connection=None,
     ) -> dict[str, Any]:
         if deal_key not in DEALS:
             raise ValueError("Unknown deal selected.")
@@ -454,8 +455,9 @@ class SNRDatabase:
         if charged_price < 0:
             raise ValueError("Sale price cannot be negative.")
         now = utc_now()
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with (nullcontext(connection) if connection is not None else self.connect()) as conn:
+            if connection is None:
+                conn.execute("BEGIN IMMEDIATE")
             if source_ref:
                 previous = conn.execute(
                     "SELECT * FROM sales WHERE source_ref=?", (source_ref,)

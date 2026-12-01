@@ -1,6 +1,7 @@
 """Durable multi-item website delivery orders linked to SNR sales."""
 import json
 import re
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -443,7 +444,7 @@ class DeliveryStore:
 
     def create_cart_authenticated(self, customer_key, quantities, postal, request_key, notes="",
                                   discount_code="", fulfillment_type="delivery", voucher_code="",
-                                  diner_pass_reward=0):
+                                  diner_pass_reward=0, *, group_items=None, connection=None):
         key = normalize_name(customer_key)
         fulfillment_type = str(fulfillment_type or "delivery").strip().lower()
         if fulfillment_type not in ("delivery", "pickup", "instore"):
@@ -475,15 +476,21 @@ class DeliveryStore:
                 items.append({"key": deal.key, "name": deal.name, "quantity": quantity,
                               "unit_price": deal.price, "line_total": deal.price * quantity})
                 units += quantity
+        if group_items is not None:
+            items = group_items
+            units = sum(item["quantity"] for item in items)
         if not items:
             raise ValueError("Choose at least one Casey’s Diner deal.")
         if units > 20:
             raise ValueError("A delivery can contain up to 20 deals in total.")
         subtotal = sum(item["line_total"] for item in items)
         description = ", ".join(f'{item["name"]} ×{item["quantity"]}' for item in items)
+        if group_items is not None:
+            description = "Order With Friends"
         items_json = json.dumps(items, separators=(",", ":"))
-        with self.db.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with (nullcontext(connection) if connection is not None else self.db.connect()) as conn:
+            if connection is None:
+                conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute("SELECT * FROM web_delivery_orders WHERE request_key=?", (request_key,)).fetchone()
             if existing:
                 if existing["customer_key"] != key:
@@ -498,6 +505,8 @@ class DeliveryStore:
             pending = conn.execute("""SELECT * FROM web_delivery_orders WHERE customer_key=?
                 AND status IN ('pending','accepted','on_way','arrived','ready_for_pickup','processing')""", (key,)).fetchone()
             if pending:
+                if group_items is not None:
+                    raise ValueError("Finish your existing order before submitting the group basket.")
                 return dict(pending)
             config = conn.execute("SELECT * FROM web_delivery_settings WHERE id=1").fetchone()
             if not config:
@@ -528,7 +537,9 @@ class DeliveryStore:
                 conn.execute("UPDATE delivery_discount_codes SET uses=uses+1 WHERE code=?", (entered_code,))
             _, birthday_config, birthday_ready, _ = self._birthday_eligibility_conn(conn, key)
             birthday_discount = (self._discount_amount(birthday_config, subtotal - discount_amount)
-                                 if birthday_ready else 0)
+                                 if birthday_ready and group_items is None else 0)
+            if group_items is not None:
+                birthday_ready = False
             birthday_year = datetime.now(ZoneInfo("Europe/London")).year if birthday_ready else None
             voucher_code = str(voucher_code or "").strip().upper()
             voucher_discount = 0
@@ -1125,25 +1136,13 @@ class DeliveryStore:
                 conn.execute("UPDATE web_delivery_orders SET status='processing',status_updated_at=?,late_alert_level=0 WHERE id=?",
                              (utc_now(), order_id))
             order = dict(row)
-        results = []
+            if any("participant_key" in item for item in self.items(order)):
+                results = self._order_sales(order, staff_id, staff_name, connection=conn)
+                if already_paid:
+                    return order, results
+                return self._finish_paid(conn, order, staff_id, staff_name, results), results
         try:
-            units = []
-            for line_index, item in enumerate(self.items(order)):
-                for unit_index in range(int(item["quantity"])):
-                    units.append((line_index, unit_index, item))
-            base_total = sum(int(item["unit_price"]) for _, _, item in units)
-            charged_total = int(order["price"])
-            allocations = ([charged_total] if len(units) == 1 else
-                           [int(item["unit_price"]) * charged_total // base_total
-                            for _, _, item in units])
-            if allocations:
-                allocations[-1] += charged_total - sum(allocations)
-            for allocation, (line_index, unit_index, item) in zip(allocations, units):
-                source_ref = (f"delivery:{order_id}" if not order.get("items_json")
-                              else f"delivery:{order_id}:{line_index}:{unit_index}")
-                results.append(self.db.record_sale(
-                    order["customer_name"], item["key"], str(staff_id), staff_name,
-                    source_ref=source_ref, price_override=allocation))
+            results = self._order_sales(order, staff_id, staff_name)
         except Exception:
             with self.db.connect() as conn:
                 conn.execute("UPDATE web_delivery_orders SET status=?,status_updated_at=? WHERE id=? AND status='processing'",
@@ -1151,28 +1150,61 @@ class DeliveryStore:
             raise
         if already_paid:
             return self.get(order_id), results
-        transaction_ids = ",".join(result["transaction_id"] for result in results)
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            now = utc_now()
-            paid = conn.execute("""UPDATE web_delivery_orders SET status='paid',resolved_at=?,resolved_by=?,
-                sale_transaction_id=?,status_updated_at=? WHERE id=? AND status='processing'""",
-                (now, str(staff_id), transaction_ids, now, order_id))
-            if paid.rowcount != 1:
-                latest = conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (order_id,)).fetchone()
-                return dict(latest), results
-            pass_stamps = int(order["diner_pass_stamps"])
-            if pass_stamps:
-                diner_pass.event(conn, order["customer_key"], f"redeem:{order_id}", -pass_stamps, now)
-            elif int(order["price"]) > int(order["delivery_fee"]):
-                diner_pass.earn(conn, order["customer_key"], f"order:{order_id}", now)
-            if order.get("birthday_reward_year"):
-                conn.execute("""UPDATE customer_birthdays SET last_reward_year=?
-                    WHERE customer_key=?""", (int(order["birthday_reward_year"]), order["customer_key"]))
-            if order.get("voucher_code"):
-                conn.execute("""UPDATE customer_vouchers SET status='used',used_at=?,used_by=?,used_by_name=?
-                    WHERE voucher_code=? AND status='reserved'""",
-                    (now, str(staff_id), staff_name, order["voucher_code"]))
-            self.audit(conn, "web_delivery_paid", f"order={order_id};transactions={transaction_ids}",
-                       str(staff_id), staff_name)
-        return self.get(order_id), results
+            return self._finish_paid(conn, order, staff_id, staff_name, results), results
+
+    def _order_sales(self, order, staff_id, staff_name, connection=None):
+        order_id = order["id"]
+        results = []
+        units = []
+        for line_index, item in enumerate(self.items(order)):
+            for unit_index in range(int(item["quantity"])):
+                units.append((line_index, unit_index, item))
+        base_total = sum(int(item["unit_price"]) for _, _, item in units)
+        charged_total = int(order["price"])
+        allocations = ([charged_total] if len(units) == 1 else
+                       [int(item["unit_price"]) * charged_total // base_total
+                        for _, _, item in units])
+        if units and "participant_key" in units[0][2]:
+            allocations = [int(item["unit_price"]) for _, _, item in units]
+            host_line = next(i for i, (_, _, item) in enumerate(units)
+                             if item["participant_key"] == order["customer_key"])
+            allocations[host_line] += int(order["delivery_fee"])
+        elif allocations:
+            allocations[-1] += charged_total - sum(allocations)
+        for allocation, (line_index, unit_index, item) in zip(allocations, units):
+            source_ref = (f"delivery:{order_id}" if not order.get("items_json")
+                          else f"delivery:{order_id}:{line_index}:{unit_index}")
+            results.append(self.db.record_sale(
+                item.get("participant_key", order["customer_name"]), item["key"], str(staff_id), staff_name,
+                source_ref=source_ref, price_override=allocation, connection=connection))
+        return results
+
+    def _finish_paid(self, conn, order, staff_id, staff_name, results):
+        order_id = order["id"]
+        transaction_ids = ",".join(result["transaction_id"] for result in results)
+        now = utc_now()
+        paid = conn.execute("""UPDATE web_delivery_orders SET status='paid',resolved_at=?,resolved_by=?,
+            sale_transaction_id=?,status_updated_at=? WHERE id=? AND status='processing'""",
+            (now, str(staff_id), transaction_ids, now, order_id))
+        if paid.rowcount != 1:
+            latest = conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (order_id,)).fetchone()
+            return dict(latest)
+        pass_stamps = int(order["diner_pass_stamps"])
+        if pass_stamps:
+            diner_pass.event(conn, order["customer_key"], f"redeem:{order_id}", -pass_stamps, now)
+        elif int(order["price"]) > int(order["delivery_fee"]):
+            participants = {item.get("participant_key", order["customer_key"]) for item in self.items(order)}
+            for participant in participants:
+                diner_pass.earn(conn, participant, f"order:{order_id}:{participant}", now)
+        if order.get("birthday_reward_year"):
+            conn.execute("""UPDATE customer_birthdays SET last_reward_year=?
+                WHERE customer_key=?""", (int(order["birthday_reward_year"]), order["customer_key"]))
+        if order.get("voucher_code"):
+            conn.execute("""UPDATE customer_vouchers SET status='used',used_at=?,used_by=?,used_by_name=?
+                WHERE voucher_code=? AND status='reserved'""",
+                (now, str(staff_id), staff_name, order["voucher_code"]))
+        self.audit(conn, "web_delivery_paid", f"order={order_id};transactions={transaction_ids}",
+                   str(staff_id), staff_name)
+        return dict(conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (order_id,)).fetchone())

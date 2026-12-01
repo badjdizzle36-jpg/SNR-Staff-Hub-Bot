@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import diner_pass
+from group_orders import packing_list
 
 import discord
 from discord import app_commands
@@ -2626,7 +2627,16 @@ def delivery_order_embed(row):
         embed.add_field(name="Blue Light ID required",
                         value="Check Police, UHS or Fire Service ID before handing over this order.",
                         inline=False)
-    embed.add_field(name='Order Items', value="\n".join(lines)[:1024] or row['deal_name'], inline=False)
+    people = packing_list(items)
+    if people:
+        for person in people:
+            embed.add_field(
+                name=f'{discord.utils.escape_markdown(person["name"])} · {money(person["total"])}',
+                value=discord.utils.escape_markdown("\n".join(person["meals"])), inline=False)
+        if len(people) >= 3:
+            embed.add_field(name="Group reward", value="Add one free box of fries to share.", inline=False)
+    else:
+        embed.add_field(name='Order Items', value="\n".join(lines)[:1024] or row['deal_name'], inline=False)
     reward = diner_pass.reward_at(row.get("diner_pass_stamps", 0))
     if reward:
         reward_state = {"paid": "Redeemed", "cancelled": "Released", "wasted_journey": "Released"}.get(row["status"], "Include with order")
