@@ -5,16 +5,16 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Reward:
     item: str
-    icon: str
+    artwork: str
     title: str
     contents: str
 
 
 REWARDS = (
-    Reward("Fries", "🍟", "Free fries", "Fries"),
-    Reward("Milkshake", "🥤", "Fries & shake", "Fries + milkshake"),
-    Reward("Burger", "🍔", "Free diner meal", "Fries + milkshake + burger"),
-    Reward("Dessert", "🍰", "Mystery Box reward", "Fries + milkshake + burger + dessert"),
+    Reward("Fries", "fries", "Free fries", "Fries"),
+    Reward("Milkshake", "milkshake", "Fries & shake", "Fries + milkshake"),
+    Reward("Burger", "burger", "Free diner meal", "Fries + milkshake + burger"),
+    Reward("Dessert", "dessert", "Mystery Box reward", "Fries + milkshake + burger + dessert"),
 )
 MAX_STAMPS = len(REWARDS)
 

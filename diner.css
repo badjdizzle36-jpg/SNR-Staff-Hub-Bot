@@ -361,10 +361,32 @@ button, .back, .diner-auth form[action="/login"] button {
   text-align: center;
   overflow-wrap: anywhere;
 }
-.pass-food { font-size: clamp(1.4rem, 6vw, 2.35rem); filter: grayscale(1); opacity: .62; }
+.pass-food {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: clamp(5.6rem, 12vw, 6.25rem);
+  margin-bottom: .35rem;
+  padding: .2rem;
+  border-radius: .45rem;
+  background: #101722;
+}
+.pass-photo {
+  display: block;
+  width: min(100%, var(--photo-width));
+  aspect-ratio: var(--photo-aspect);
+  border-radius: .35rem;
+  background: url("/caseys-menu.jpg") var(--photo-position) / var(--photo-size) no-repeat;
+  filter: saturate(.64) brightness(.84);
+}
+.pass-tray .earned .pass-food { background: #10252f; }
+.pass-tray .earned .pass-photo { filter: none; }
+@media (max-width: 410px) {
+  .pass-tray { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .pass-tray small { color: #c5ced9; font-size: .7rem; }
 .pass-tray .earned { border: 1px solid #65c8de; background: #173641; }
-.pass-tray .earned .pass-food { filter: none; opacity: 1; }
 .pass-tray .earned small { color: #a9efff; }
 .pass-rules { margin-top: 1rem; }
 .pass-rules p { margin: .55rem 0 0; }
@@ -449,4 +471,30 @@ button, .back, .diner-auth form[action="/login"] button {
 }
 @media (max-width: 350px) {
   .tier-perks { grid-template-columns: 1fr; }
+}
+
+/* Food details from the official 1122 × 1402 menu poster. */
+.pass-photo[data-food="fries"] {
+  --photo-width: 6.2rem;
+  --photo-aspect: 106 / 53;
+  --photo-position: 3.93701% 72.64640%;
+  --photo-size: 1058.49057% 2645.28302%;
+}
+.pass-photo[data-food="milkshake"] {
+  --photo-width: 3.35rem;
+  --photo-aspect: 69 / 105;
+  --photo-position: 19.08832% 38.62760%;
+  --photo-size: 1626.08696% 1335.23810%;
+}
+.pass-photo[data-food="burger"] {
+  --photo-width: 7.15rem;
+  --photo-aspect: 129 / 84;
+  --photo-position: 7.65358% 39.60546%;
+  --photo-size: 869.76744% 1669.04762%;
+}
+.pass-photo[data-food="dessert"] {
+  --photo-width: 8.8rem;
+  --photo-aspect: 157 / 54;
+  --photo-position: 20.10363% 86.20178%;
+  --photo-size: 714.64968% 2596.29630%;
 }

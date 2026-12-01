@@ -49,7 +49,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=8"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=9"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -192,13 +192,13 @@ def pass_panel(state):
         message = f'Order #{state["order_id"]} is in progress. Check back once staff confirm payment.'
         action = '<button type="button" data-tab-target="order">Track my order</button>'
     elif reward:
-        message = f'{reward.title} is ready. {4 - stamps} to go for the Mystery Box reward.' if stamps < 4 else 'Mystery Box reward unlocked.'
+        message = f'Unlocked: {reward.title}. {4 - stamps} to go for the Mystery Box reward.' if stamps < 4 else 'Mystery Box reward unlocked.'
         action = '<button type="button" data-tab-target="order" data-pass-use>Use my reward</button>'
     else:
         message = 'Your first paid visit unlocks free fries.'
         action = '<button type="button" data-tab-target="order">Start an order</button>'
     tray = "".join(
-        f'<li class="{"earned" if index <= stamps else ""}"><span class="pass-food" aria-hidden="true">{item.icon}</span>'
+        f'<li class="{"earned" if index <= stamps else ""}"><div class="pass-food" aria-hidden="true"><span class="pass-photo" data-food="{item.artwork}"></span></div>'
         f'<strong>{item.item}</strong><small>{"Unlocked" if index <= stamps else f"Visit {index}"}</small></li>'
         for index, item in enumerate(diner_pass.REWARDS, 1)
     )
