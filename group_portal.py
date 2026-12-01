@@ -88,9 +88,16 @@ def _draft(group, owner, token, delivery_open, delivery_fee, offer):
             mode += '</select></label>'
             location = '<label>Postal or location (delivery only)<input name="postal" maxlength="80"></label>' if delivery_open else ''
             bonus = ""
-            if offer and offer["deal_key"] == "group" and offer["state"] == "open" and len(ready) >= 3 and subtotal >= 1000:
-                bonus = (f'<p class="diner-bonus-checkout">{escape(bonus_label(offer))} for the organiser after payment.</p>'
-                         f'<input type="hidden" name="bonus_offer" value="{offer["revision"]}">')
+            if (offer and offer["deal_key"] == "group" and offer["state"] == "open"
+                    and len(ready) >= offer["min_group_members"] and subtotal >= offer["min_group_spend"]
+                    and (offer["fulfilment"] != "delivery" or delivery_open)):
+                fulfilment = offer["fulfilment"]
+                revision = offer["revision"]
+                hidden = " hidden" if fulfilment == "delivery" else ""
+                value = "" if hidden else revision
+                bonus = (f'<p class="diner-bonus-checkout" data-group-bonus="{fulfilment}" data-revision="{revision}"{hidden}>'
+                         f'{escape(bonus_label(offer))} for the organiser after payment.</p>'
+                         f'<input type="hidden" name="bonus_offer" value="{value}">')
             controls += _form(token, group_id, mode + location + bonus + "<p>The host pays the full total. Only people who joined and marked Ready are included.</p>" + _button("checkout", "Place group order"), "friends-checkout")
         controls += _form(token, group_id, _button("close", "Close group", "secondary"), "friends-actions")
     else:

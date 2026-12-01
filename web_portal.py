@@ -307,9 +307,9 @@ def quick_order_panel(rows, active, orders, service_mode, delivery_open, fee, pa
     </section>'''
 
 
-def daily_bonus_panel(offer, upcoming, ordering_open, has_active_order):
+def daily_bonus_panel(offer, upcoming, ordering_open, has_active_order, delivery_open):
     state = offer["state"]
-    if state == "paused" and not upcoming:
+    if state in ("hidden", "offline") or (state == "paused" and not upcoming):
         return ""
     if state == "open":
         availability = f'{offer["remaining"]} available today · One per account'
@@ -323,13 +323,14 @@ def daily_bonus_panel(offer, upcoming, ordering_open, has_active_order):
     next_line = (f'<small class="diner-bonus-next">Next · {BONUS_DAYS[upcoming["weekday"]]} · '
                  f'{html.escape(bonus_label(upcoming))}</small>' if upcoming else "")
     action = ""
-    if state == "open" and ordering_open and not has_active_order:
+    mode = offer["fulfilment"]
+    if state == "open" and ordering_open and not has_active_order and (mode != "delivery" or delivery_open):
         if offer["deal_key"] == "group":
             action = '<button type="button" data-tab-target="order" data-group-focus>Order With Friends</button>'
         else:
             basket = html.escape(json.dumps({offer["deal_key"]: 1}), quote=True)
             action = (f'<button type="button" data-tab-target="order" data-quick-basket="{basket}" '
-                      'data-order-mode="pickup">Get today’s bonus</button>')
+                      f'data-order-mode="{mode if mode == "delivery" else "pickup"}">Get today’s bonus</button>')
     close = "until midnight" if offer["closes"] == "24:00" else f'until {offer["closes"]} UK time'
     hours = f" · {close}" if state == "open" else ""
     return f'''<section class="diner-bonus" aria-labelledby="diner-bonus-title">
@@ -350,10 +351,12 @@ def bonus_checkout(offer):
       <p id="bonus-instructions">{html.escape(bonus_requirement(offer))} Today’s bonus is {html.escape(bonus_label(offer))}.</p>
       <p id="bonus-checkout" hidden>Daily Bonus · <strong>{html.escape(bonus_label(offer))}</strong> after payment.</p>
     </div><input type="hidden" name="bonus_offer" id="bonus-offer" value="" data-revision="{offer["revision"]}"
-      data-deal-key="{offer["deal_key"]}" data-pickup-only="{int(offer["weekday"] == 6)}">'''
+      data-deal-key="{offer["deal_key"]}" data-fulfilment="{offer["fulfilment"]}">'''
 
 
-def order_bonus_line(orders, order):
+def order_bonus_line(orders, order, visible):
+    if not visible:
+        return ""
     claim = orders.daily_bonus.claim(order["id"])
     if not claim:
         return ""
@@ -365,7 +368,7 @@ def order_bonus_line(orders, order):
         state = "Available in your vouchers unless already used"
     else:
         state = "Handed out" if claim["handed_at"] else "Ready to collect from staff in-city"
-    return f'<p class="diner-bonus-checkout"><strong>{html.escape(bonus_label(claim))}</strong> · {state}</p>'
+    return f'<p class="diner-bonus-checkout" data-order-bonus-record><strong>{html.escape(bonus_label(claim))}</strong> · {state}</p>'
 
 
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
@@ -374,6 +377,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
         rows = orders.summary(customer["customer_key"])
     service = orders.service_mode()
     fee = orders.outstanding_fee(customer["customer_key"])
+    bonus_visible = offer["state"] != "offline" if offer else orders.daily_bonus.visible()
     active = active_order_in(rows)
     labels = {
         "pending": "Waiting for a driver to accept",
@@ -396,7 +400,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                        f'<strong class="status-{"pending" if row["status"] in ACTIVE_ORDER_STATUSES else row["status"]}">'
                        f'{row_labels.get(row["status"], row["status"])}</strong><br>'
                        f'{html.escape(row["deal_name"])} • £{int(row["price"]):,}')
-        description += pass_reward_line(row) + order_bonus_line(orders, row)
+        description += pass_reward_line(row) + order_bonus_line(orders, row, bonus_visible)
         reorder = ''
         if can_reorder and row["status"] == "paid" and not packing_list(orders.items(row)):
             payload = html.escape(json.dumps({item["key"]: int(item["quantity"]) for item in orders.items(row)}, separators=(",", ":")), quote=True)
@@ -457,7 +461,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
             f'{discount_line}{birthday_line}{voucher_line}<br>{charge_label}: {"FREE" if delivery_fee == 0 else f"£{delivery_fee:,}"}'
             f'<br><strong>Total owed: £{int(active["price"]):,}</strong><br>'
             f'{"At the Casey’s Diner counter" if instore else "Collection: Casey’s Diner" if pickup else "Delivery location: " + html.escape(active["postal"])}'
-            f'{driver}{note}{group_note}{pass_reward_line(active)}{order_bonus_line(orders, active)}</div><div id="status-toast" role="status"></div><script src="/delivery.js" defer></script>'
+            f'{driver}{note}{group_note}{pass_reward_line(active)}{order_bonus_line(orders, active, bonus_visible)}</div><div id="status-toast" role="status"></div><script src="/delivery.js" defer></script>'
         )
     elif fee:
         order_form = f'''<div class="debt-warning"><strong>⚠️ £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee from delivery order #{int(fee["order_id"])}.<br><br>New deliveries are unavailable until diner staff mark this fee as paid or waived.</div>'''
@@ -809,7 +813,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     quick_order = quick_order_panel(order_rows, active_order, orders, service["mode"], delivery_open, fee, pass_state)
     offer = orders.daily_bonus.today(customer["customer_key"])
     daily_bonus = daily_bonus_panel(offer, orders.daily_bonus.next_offer(),
-                                    service["mode"] != "closed" and not fee and orders.configured(), active_order)
+                                    service["mode"] != "closed" and not fee and orders.configured(), active_order, delivery_open)
     group_html = render_groups(groups, customer["customer_key"], group_token, delivery_open,
                                membership["delivery_fee"], offer)
     account_tabs = (
@@ -1044,7 +1048,7 @@ function syncBonus() {
     const bonusField = document.getElementById("bonus-offer");
     if (!bonusField) return;
     const eligible = q.some(input => input.name === "qty_" + bonusField.dataset.dealKey && Number(input.value) > 0)
-        && (bonusField.dataset.pickupOnly !== "1" || mode.value === "pickup");
+        && (bonusField.dataset.fulfilment === "both" || mode.value === bonusField.dataset.fulfilment);
     bonusField.value = eligible ? bonusField.dataset.revision : "";
     document.getElementById("bonus-checkout").hidden = !eligible;
     document.getElementById("bonus-instructions").hidden = eligible;
@@ -1062,7 +1066,7 @@ f?.addEventListener("quick-basket", (event) => {
         q.forEach(input => { input.value = String(wanted[input.name.slice(4)] || 0); });
         const option = [...mode.options].find(item => item.value === event.detail.orderMode && !item.disabled);
         if (option) mode.value = option.value;
-        mode.dispatchEvent(new Event("change"));
+        mode.dispatchEvent(new Event("change", {bubbles:true}));
     }
     const message = document.getElementById("reorder-message");
     message.textContent = hasBasket ? "Your existing basket is ready to review." : "Review your basket before placing your order.";
@@ -1163,11 +1167,24 @@ const friends = document.getElementById("friends-content");
 const inviteCount = document.getElementById("friends-invite-count");
 let lastGroupRevision;
 if (friends && inviteCount) {
+    friends.addEventListener("change", event => {
+        const form = event.target.closest(".friends-checkout");
+        const callout = form?.querySelector("[data-group-bonus]");
+        if (!callout || event.target.name !== "fulfillment_type") return;
+        const mode = callout.dataset.groupBonus;
+        const eligible = mode === "both" || mode === event.target.value;
+        callout.hidden = !eligible || friends.hasAttribute("data-bonus-hidden");
+        form.elements.bonus_offer.value = eligible ? callout.dataset.revision : "";
+    });
     const refreshGroups = async () => {
         try {
             const response = await fetch("/group-orders-status", {cache:"no-store"});
             if (!response.ok) return;
             const data = await response.json();
+            friends.toggleAttribute("data-bonus-hidden", data.bonus_hidden);
+            if (data.bonus_hidden) {
+                friends.querySelectorAll("[data-group-bonus]").forEach(callout => { callout.hidden = true; });
+            }
             inviteCount.textContent = data.invites ? "Invites waiting (" + data.invites + ")" : "";
             const editing = friends.contains(document.activeElement) ||
                 Array.from(friends.querySelectorAll("input, select")).some(field =>
@@ -1315,18 +1332,20 @@ let homeBonusRevision;
 let orderBonusRevision;
 let bonusLoading = false;
 async function refreshBonus() {
-    if (bonusLoading || document.hidden || !orderBonus || !["", "#home", "#order"].includes(location.hash)) return;
+    if (bonusLoading || document.hidden || !["", "#home", "#order"].includes(location.hash)) return;
     bonusLoading = true;
     try {
         const response = await fetch("/daily-bonus-status", {cache:"no-store"});
         if (!response.ok) return;
         const state = await response.json();
-        if (homeBonusRevision !== state.revision && !homeBonus.contains(document.activeElement)) {
+        if (homeBonusRevision !== state.revision && (state.hidden || !homeBonus.contains(document.activeElement))) {
             homeBonus.innerHTML = state.home;
             homeBonusRevision = state.revision;
         }
         // Keep terms that have already been shown for an eligible basket until it changes.
-        if (orderBonusRevision !== state.revision && !document.getElementById("bonus-offer")?.value) {
+        document.querySelectorAll("[data-order-bonus-record]").forEach(record => { record.hidden = state.offline; });
+        if (orderBonus) orderBonus.hidden = state.hidden;
+        if (orderBonus && orderBonusRevision !== state.revision && !document.getElementById("bonus-offer")?.value) {
             orderBonus.innerHTML = state.checkout;
             orderBonusRevision = state.revision;
             orderBonus.closest("form").dispatchEvent(new Event("bonus-updated"));
@@ -1366,10 +1385,13 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 offer = orders.daily_bonus.today(owner)
                 ordering_open = orders.service_mode()["mode"] != "closed" and orders.configured() and not orders.outstanding_fee(owner)
                 active = active_order_in(orders.summary(owner))
-                home = daily_bonus_panel(offer, orders.daily_bonus.next_offer(), ordering_open, active) if not active else ""
+                delivery_open = shifts.drivers_available() and orders.service_mode()["mode"] in ("open", "busy")
+                home = daily_bonus_panel(offer, orders.daily_bonus.next_offer(), ordering_open, active, delivery_open) if not active else ""
                 checkout = bonus_checkout(offer)
                 revision = hashlib.sha256((home + checkout).encode()).hexdigest()
-                self.send_json(200, {"home": home, "checkout": checkout, "revision": revision})
+                self.send_json(200, {"home": home, "checkout": checkout, "revision": revision,
+                                     "hidden": offer["state"] in ("hidden", "offline"),
+                                     "offline": offer["state"] == "offline"})
             elif path == "/announcement-status":
                 if not self.owner():
                     self.send_json(401, {"error": "login_required"})
@@ -1412,7 +1434,8 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 rendered = render_groups(groups, owner, make_form_token(owner), delivery_open, fee, offer)
                 revision = hashlib.sha256(repr((groups, delivery_open, fee, offer)).encode()).hexdigest()
                 self.send_json(200, {"invites": sum(g["my_state"] == "invited" for g in groups),
-                                     "html": rendered, "revision": revision})
+                                     "html": rendered, "revision": revision,
+                                     "bonus_hidden": offer["state"] in ("hidden", "offline")})
             elif path == "/diner-pass-status":
                 owner = self.owner()
                 if not owner:
@@ -1608,7 +1631,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     place = ("Collection: <strong>Casey’s Diner</strong>" if pickup else
                              f'Delivery location: <strong>{html.escape(result["postal"])}</strong>')
                     icon_title = "🛍️ Pickup order sent" if pickup else "🚗 Delivery order sent"
-                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}{order_bonus_line(orders, result)}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Choose Track my order for live updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
+                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}{order_bonus_line(orders, result, orders.daily_bonus.visible())}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Choose Track my order for live updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
                 elif path == "/review":
                     owner = self.owner()
                     if not owner:

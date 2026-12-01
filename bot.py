@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import diner_pass
-from daily_bonus import DAYS as BONUS_DAYS, reward_label as bonus_label
+from daily_bonus import DAYS as BONUS_DAYS, requirement as bonus_requirement, reward_label as bonus_label
 from group_orders import packing_list
 
 import discord
@@ -1471,6 +1471,11 @@ class OwnerAdminView(discord.ui.View):
             await send_ephemeral(
                 interaction, embed=customer_leaderboard_embed(), view=LeaderboardManagementView())
 
+    @discord.ui.button(label="Manage Daily Bonus", emoji="🎁", style=discord.ButtonStyle.primary, row=4)
+    async def daily_bonus_admin(self, interaction, button):
+        if await require_owner(interaction):
+            await send_ephemeral(interaction, embed=daily_bonus_schedule_embed(), view=DailyBonusView(True))
+
     @discord.ui.button(label="Post Announcement", emoji="📣", style=discord.ButtonStyle.success, row=4)
     async def post_announcement(self, interaction, button):
         if await require_owner(interaction):
@@ -2215,6 +2220,121 @@ class RaffleCentreView(discord.ui.View):
 
 
 
+def daily_bonus_schedule_embed():
+    embed = branded_embed(title="Casey’s Daily Bonus", colour=discord.Colour.gold())
+    today = orders.daily_bonus.today()
+    offline = today["state"] == "offline"
+    embed.description = "**Website hidden** · New claims are off." if offline else "**Website enabled**"
+    for offer in orders.daily_bonus.week():
+        day = offer["weekday"]
+        title = discord.utils.escape_markdown(offer["title"])
+        if not offer["visible"]:
+            status = "Hidden"
+        elif not offer["claim_limit"]:
+            status = "Paused · Set a daily cap to activate"
+        else:
+            status = f'{offer["opens"]}–{offer["closes"]} UK · {offer["claim_limit"]} per day'
+        embed.add_field(name=f"{BONUS_DAYS[day]} · {title}",
+                        value=f"{bonus_label(offer)}\n{bonus_requirement(offer)}\n**{status}**", inline=False)
+    if today["state"] == "open":
+        embed.set_footer(text=f'Today · {today["remaining"]} slots remaining')
+    return embed
+
+
+def daily_bonus_day_embed(offer):
+    embed = branded_embed(title=f'{BONUS_DAYS[offer["weekday"]]} · {offer["title"]}', colour=discord.Colour.gold())
+    embed.description = bonus_requirement(offer)
+    embed.add_field(name="Reward", value=bonus_label(offer))
+    embed.add_field(name="Hours", value=f'{offer["opens"]}–{offer["closes"]} UK')
+    embed.add_field(name="Daily cap", value=str(offer["claim_limit"]))
+    labels = ["Shown" if offer["visible"] else "Hidden"]
+    if not offer["claim_limit"]:
+        labels.append("Paused until the cap is above zero")
+    if not orders.daily_bonus.visible():
+        labels.append("All Daily Bonus offers hidden from the website")
+    embed.add_field(name="Visibility", value=" · ".join(labels), inline=False)
+    return embed
+
+
+async def refresh_bonus_day(interaction, weekday, *, content=None):
+    offer = orders.daily_bonus.week()[weekday]
+    kwargs = {"content": content, "embed": daily_bonus_day_embed(offer), "view": DailyBonusDayView(offer)}
+    if interaction.message:
+        await interaction.response.edit_message(**kwargs)
+    else:
+        await send_ephemeral(interaction, **kwargs)
+
+
+class DailyBonusQualification(discord.ui.Modal, title="Change Qualifying Deal"):
+    def __init__(self, offer, deal_key):
+        super().__init__()
+        self.weekday = offer["weekday"]
+        self.deal_key = deal_key
+        self.fulfilment = discord.ui.TextInput(label="Fulfilment (both, pickup or delivery)",
+                                              default=offer["fulfilment"], max_length=8)
+        self.add_item(self.fulfilment)
+        self.members = None
+        self.spend = None
+        if deal_key == "group":
+            self.members = discord.ui.TextInput(label="Minimum group members", default=str(offer["min_group_members"]), max_length=1)
+            self.spend = discord.ui.TextInput(label="Minimum food subtotal (£)", default=str(offer["min_group_spend"]), max_length=5)
+            self.add_item(self.members)
+            self.add_item(self.spend)
+
+    async def on_submit(self, interaction):
+        if not await require_owner(interaction):
+            return
+        group = {"members": self.members.value.strip(), "spend": self.spend.value.strip()} if self.members else {}
+        try:
+            orders.daily_bonus.edit_qualification(self.weekday, self.deal_key, self.fulfilment.value.strip().lower(),
+                                                  interaction.user.id, str(interaction.user), **group)
+        except ValueError as error:
+            await send_ephemeral(interaction, str(error))
+            return
+        await refresh_bonus_day(interaction, self.weekday, content="Qualifying deal saved.")
+
+
+class DailyBonusDayView(discord.ui.View):
+    def __init__(self, offer):
+        super().__init__()
+        self.weekday = offer["weekday"]
+        self.show_day = not offer["visible"]
+        visibility = discord.ui.Button(label="Restore This Day" if self.show_day else "Hide This Day",
+                                       style=discord.ButtonStyle.success if self.show_day else discord.ButtonStyle.danger,
+                                       row=0)
+        visibility.callback = self.change_visibility
+        self.add_item(visibility)
+        deal_picker = discord.ui.Select(
+            placeholder="Change qualifying deal", row=1,
+            options=[discord.SelectOption(label=deal.name, value=key) for key, deal in DEALS.items()]
+            + [discord.SelectOption(label="Order With Friends", value="group")],
+        )
+
+        async def qualify(interaction):
+            if await require_owner(interaction):
+                offer = orders.daily_bonus.week()[self.weekday]
+                await interaction.response.send_modal(DailyBonusQualification(offer, deal_picker.values[0]))
+
+        deal_picker.callback = qualify
+        self.add_item(deal_picker)
+
+    async def change_visibility(self, interaction):
+        if await require_owner(interaction):
+            orders.daily_bonus.set_visibility(self.show_day, interaction.user.id, str(interaction.user), weekday=self.weekday)
+            await refresh_bonus_day(interaction, self.weekday,
+                                    content="Day restored to the schedule." if self.show_day else "Day hidden from the website.")
+
+    @discord.ui.button(label="Edit Reward, Hours & Cap", style=discord.ButtonStyle.primary, row=0)
+    async def edit_reward(self, interaction, button):
+        if await require_owner(interaction):
+            await interaction.response.send_modal(DailyBonusEdit(orders.daily_bonus.week()[self.weekday]))
+
+    @discord.ui.button(label="Back to Schedule", style=discord.ButtonStyle.secondary, row=0)
+    async def back(self, interaction, button):
+        if await require_owner(interaction):
+            await interaction.response.edit_message(content=None, embed=daily_bonus_schedule_embed(), view=DailyBonusView(True))
+
+
 class DailyBonusEdit(discord.ui.Modal, title="Edit Daily Bonus"):
     def __init__(self, offer):
         super().__init__()
@@ -2237,24 +2357,41 @@ class DailyBonusEdit(discord.ui.Modal, title="Edit Daily Bonus"):
         except ValueError as error:
             await send_ephemeral(interaction, str(error))
             return
-        await send_ephemeral(interaction, f"Saved the recurring {BONUS_DAYS[self.weekday]} offer. Existing claims keep their original perk.")
+        await refresh_bonus_day(interaction, self.weekday, content="Schedule saved. Existing claims keep their original perk.")
 
 
 class DailyBonusView(discord.ui.View):
     def __init__(self, editable):
         super().__init__()
         if editable:
-            edit_day = discord.ui.Select(placeholder="Choose a weekday to edit",
+            edit_day = discord.ui.Select(placeholder="Manage a weekday", row=1,
                                           options=[discord.SelectOption(label=day, value=str(index))
                                                    for index, day in enumerate(BONUS_DAYS)])
 
             async def edit(interaction):
                 if await require_owner(interaction):
-                    weekday = int(edit_day.values[0])
-                    await interaction.response.send_modal(DailyBonusEdit(orders.daily_bonus.week()[weekday]))
+                    await refresh_bonus_day(interaction, int(edit_day.values[0]))
 
             edit_day.callback = edit
             self.add_item(edit_day)
+
+            show_website = not orders.daily_bonus.visible()
+            website = discord.ui.Button(
+                label="Restore On Website" if show_website else "Hide From Website", row=0,
+                style=discord.ButtonStyle.success if show_website else discord.ButtonStyle.danger,
+            )
+
+            async def change_website(interaction):
+                if not await require_owner(interaction):
+                    return
+                orders.daily_bonus.set_visibility(show_website, interaction.user.id, str(interaction.user))
+                notice = "Daily Bonus is back on the website." if show_website else (
+                    "Daily Bonus is hidden from the website. Existing claims and credits can still be fulfilled.")
+                await interaction.response.edit_message(
+                    content=notice, embed=daily_bonus_schedule_embed(), view=DailyBonusView(True))
+
+            website.callback = change_website
+            self.add_item(website)
 
     @discord.ui.button(label="Awaiting Handout", style=discord.ButtonStyle.primary)
     async def handouts(self, interaction, button):
@@ -2339,17 +2476,7 @@ class MoreToolsView(discord.ui.View):
     async def daily_bonus(self, interaction, button):
         if not await require_staff(interaction):
             return
-        embed = branded_embed(title="Casey’s Daily Bonus", colour=discord.Colour.gold())
-        today = orders.daily_bonus.today()
-        for offer in orders.daily_bonus.week():
-            day = offer["weekday"]
-            title = discord.utils.escape_markdown(offer["title"])
-            hours = f'{offer["opens"]}–{offer["closes"]} UK · {offer["claim_limit"]} per day' if offer["claim_limit"] else "Paused"
-            embed.add_field(name=f"{BONUS_DAYS[day]} · {title}",
-                            value=f"{bonus_label(offer)}\n{hours}", inline=False)
-        if today["claim_limit"]:
-            embed.set_footer(text=f'Today · {today["remaining"]} slots remaining')
-        await send_ephemeral(interaction, embed=embed, view=DailyBonusView(is_owner(interaction)))
+        await send_ephemeral(interaction, embed=daily_bonus_schedule_embed(), view=DailyBonusView(is_owner(interaction)))
 
     @discord.ui.button(label="Owner Admin", emoji="👑", style=discord.ButtonStyle.danger, row=1)
     async def owner_admin(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

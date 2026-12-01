@@ -126,3 +126,57 @@ class DailyBonusTests(unittest.TestCase):
         self.assertEqual(self.bonus.today()["state"], "open")
         self.now = self.now.replace(hour=22)
         self.assertEqual(self.bonus.today()["state"], "ended")
+
+    def test_hiding_website_stops_new_claims_and_preserves_existing_rewards(self):
+        first = self.order("Host", "munch_box", "before-global-hide")
+        original = self.bonus.today()["revision"]
+        self.bonus.set_visibility(False, "3", "Owner")
+        self.assertFalse(DeliveryStore(self.db).daily_bonus.visible())
+        self.assertEqual(self.bonus.today()["state"], "offline")
+        self.assertIsNone(self.bonus.next_offer())
+        with self.assertRaisesRegex(ValueError, "no longer available"):
+            self.order("Second", "munch_box", "stale-global-hide", bonus_offer=original)
+        self.assertEqual(self.orders.summary("Second"), [])
+        self.assertIsNone(self.bonus.claim(self.order("Second", "munch_box", "normal-order-no-bonus")["id"]))
+        self.pay(first)
+        self.assertEqual(self.bonus.awaiting("2")[0]["order_id"], first["id"])
+        self.bonus.hand_out(first["id"], "2", "3", "Staff")
+        self.bonus.set_visibility(True, "3", "Owner")
+        self.assertTrue(self.bonus.visible())
+        self.assertEqual(self.bonus.today(first["customer_key"])["state"], "claimed")
+
+    def test_hide_day_without_changing_other_days_or_daily_cap(self):
+        self.bonus.set_visibility(False, "3", "Owner", weekday=0)
+        self.assertEqual(self.bonus.today()["state"], "hidden")
+        self.assertTrue(self.bonus.visible())
+        self.assertEqual(self.bonus.week()[0]["claim_limit"], 20)
+        self.now = self.now.replace(day=29)
+        self.assertEqual(self.bonus.next_offer()["weekday"], 2)
+        self.bonus.set_visibility(True, "3", "Owner", weekday=0)
+        self.assertEqual(self.bonus.next_offer()["weekday"], 0)
+
+    def test_qualifying_deal_and_order_mode_can_change(self):
+        revision = self.bonus.today()["revision"]
+        self.bonus.edit_qualification(0, "twin", "delivery", "3", "Owner")
+        with self.assertRaisesRegex(ValueError, "no longer available"):
+            self.order("Host", "munch_box", "old-qualification", bonus_offer=revision)
+        pickup = self.order("Host", "twin", "pickup-not-eligible")
+        self.assertIsNone(self.bonus.claim(pickup["id"]))
+        delivery = self.orders.create_cart_authenticated("Second", {"twin": 1}, "602", "new-delivery-qualifier")
+        self.assertEqual(self.bonus.claim(delivery["id"])["amount"], 50)
+
+    def test_existing_schedule_migrates_with_sunday_pickup_preserved(self):
+        legacy = SNRDatabase(self.db.path + ".legacy")
+        with legacy.connect() as conn:
+            conn.execute("""CREATE TABLE diner_bonus_schedule (
+                weekday INTEGER PRIMARY KEY, title TEXT NOT NULL, deal_key TEXT NOT NULL,
+                reward_kind TEXT NOT NULL, amount INTEGER NOT NULL, claim_limit INTEGER NOT NULL,
+                opens TEXT NOT NULL DEFAULT '00:00', closes TEXT NOT NULL DEFAULT '24:00')""")
+            conn.execute("""INSERT INTO diner_bonus_schedule (weekday,title,deal_key,reward_kind,amount,claim_limit)
+                VALUES (6,'Legacy Sunday','munch_box','pickup_credit',80,11)""")
+        bonus = DeliveryStore(legacy).daily_bonus
+        sunday = bonus.week()[6]
+        self.assertEqual((sunday["title"], sunday["amount"], sunday["claim_limit"], sunday["fulfilment"]),
+                         ("Legacy Sunday", 80, 11, "pickup"))
+        bonus.edit_qualification(6, "twin", "both", "3", "Owner")
+        self.assertEqual(DeliveryStore(legacy).daily_bonus.week()[6]["fulfilment"], "both")
