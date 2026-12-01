@@ -47,7 +47,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=5"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=6"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -265,7 +265,18 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
         order_form = f'''<div class="debt-warning"><strong>⚠️ £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee from delivery order #{int(fee["order_id"])}.<br><br>New deliveries are unavailable until diner staff mark this fee as paid or waived.</div>'''
     else:
         choices = "".join(
-            f'''<div class="deal-box"><strong>{html.escape(deal.name)}</strong><span>{html.escape(deal.item_summary)}</span><span>{deal.loyalty_points} loyalty point(s)</span><span class="price">£{deal.price:,} each</span><label class="quantity">Amount <input class="deal-qty" type="number" name="qty_{deal.key}" value="0" min="0" max="10" step="1" data-price="{deal.price}" aria-label="Amount of {html.escape(deal.name, quote=True)}"></label></div>'''
+            f'''<article class="deal-box" data-deal="{deal.key}">
+              <div class="deal-art" aria-hidden="true"><div class="deal-photo"></div></div>
+              <div class="deal-details">
+                <h3>{html.escape(deal.name)}</h3>
+                <p>{html.escape(deal.item_summary)}</p>
+                <small>{deal.loyalty_points} loyalty {"point" if deal.loyalty_points == 1 else "points"}</small>
+              </div>
+              <div class="deal-controls">
+                <span class="price">£{deal.price:,} each</span>
+                <label class="quantity">Amount <input class="deal-qty" type="number" name="qty_{deal.key}" value="0" min="0" max="10" step="1" data-price="{deal.price}" aria-label="Amount of {html.escape(deal.name, quote=True)}"></label>
+              </div>
+            </article>'''
             for deal in DEALS.values())
         if orders.configured():
             delivery_fee = int(customer["membership"]["delivery_fee"])
