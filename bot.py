@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import logging
+import sqlite3
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -38,15 +39,19 @@ STAFF_ROLE_NAME = os.getenv("STAFF_ROLE_NAME", "SNR Staff")
 MANAGER_ROLE_NAME = os.getenv("MANAGER_ROLE_NAME", "SNR Management")
 OWNER_ROLE_NAME = os.getenv("OWNER_ROLE_NAME", "SNR Owner")
 WEBSITE_URL = os.getenv("WEBSITE_URL", "https://worker-production-2c48.up.railway.app").rstrip("/")
-DATABASE_PATH = os.getenv("DATABASE_PATH", "snr_staff_hub.db")
-LEGACY_DATA_FILE = os.getenv("LEGACY_DATA_FILE", "loyalty_data.json")
+PREVIOUS_DATABASE = Path(os.getenv("DATABASE_PATH", "snr_staff_hub.db")).resolve()
+DATABASE_PATH = Path(os.getenv(
+    "CASEYS_DATABASE_PATH", str(PREVIOUS_DATABASE.with_name("caseys_diner.db"))
+)).resolve()
+if DATABASE_PATH == PREVIOUS_DATABASE:
+    raise RuntimeError("Casey’s Diner requires a database path separate from the previous database.")
 PORT = int(os.getenv("PORT", "8080"))
 
 intents = discord.Intents.default()
 # Enable the matching privileged intent in the Discord Developer Portal.
 intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
-db = SNRDatabase(DATABASE_PATH)
+db = SNRDatabase(str(DATABASE_PATH))
 onboarding = StaffOnboarding(db, STAFF_ROLE_NAME, MANAGER_ROLE_NAME, OWNER_ROLE_NAME)
 db_lock = asyncio.Lock()
 claims = ClaimStore(db)
@@ -57,6 +62,38 @@ shifts = StaffShifts(db)
 raffles = RaffleStore(db)
 services = CustomerServices(db)
 alert_channels = AlertChannels(db)
+
+
+def seed_discord_routes():
+    """Copy channel destinations once, without copying any business records."""
+    settings = {
+        "web_delivery_settings": ("id", "channel_id", "guild_id"),
+        "web_claim_settings": ("id", "channel_id", "guild_id"),
+        "customer_account_notification_settings": ("id", "channel_id", "guild_id"),
+        "discord_alert_channels": ("guild_id", "alert_type", "channel_id", "updated_at"),
+    }
+    with db.connect() as destination:
+        destination.execute("CREATE TABLE IF NOT EXISTS caseys_setup (key TEXT PRIMARY KEY)")
+        destination.execute("BEGIN IMMEDIATE")
+        if destination.execute("SELECT 1 FROM caseys_setup WHERE key='discord_routes'").fetchone():
+            return
+        if PREVIOUS_DATABASE.is_file():
+            with sqlite3.connect(f"{PREVIOUS_DATABASE.as_uri()}?mode=ro", uri=True) as source:
+                for table, columns in settings.items():
+                    if not source.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                        continue
+                    names = ", ".join(columns)
+                    placeholders = ", ".join("?" for _ in columns)
+                    rows = source.execute(f"SELECT {names} FROM {table}")
+                    if table == "discord_alert_channels":
+                        rows = (row for row in rows if row[1] != "city_run_claims")
+                    destination.executemany(
+                        f"INSERT OR IGNORE INTO {table} ({names}) VALUES ({placeholders})", rows
+                    )
+        destination.execute("INSERT INTO caseys_setup VALUES ('discord_routes')")
+
+
+seed_discord_routes()
 
 
 def money(value: float | int) -> str:
@@ -361,25 +398,23 @@ def sale_embed(result: dict) -> discord.Embed:
     total_price = deal.price * quantity
     total_cost = deal.production_cost * quantity
     total_profit = deal.gross_profit * quantity
-    item_parts = []
-    if deal.key == "sweet_treat":
-        item_parts.append(f"{deal.food * quantity} desserts")
-    elif deal.food:
-        item_parts.append(f"{deal.food * quantity} food")
-    if deal.drinks:
-        item_parts.append(f"{deal.drinks * quantity} drinks")
     embed = discord.Embed(
-        title="✅ SNR SALE RECORDED",
+        title="✅ CASEY’S DINER SALE RECORDED",
         colour=discord.Colour.green(),
     )
     embed.add_field(name="Customer", value=f"**{customer['display_name']}**", inline=True)
     embed.add_field(name="Deal", value=f"**{deal.name} ×{quantity}**", inline=True)
     embed.add_field(name="Sale", value=f"**{money(total_price)}**", inline=True)
-    embed.add_field(name="Items", value=" + ".join(item_parts), inline=True)
-    embed.add_field(name="Production Cost", value=f"**{money(total_cost)}**", inline=True)
+    embed.add_field(name="Items", value=deal.item_summary, inline=True)
+    if deal.key == "mystery_box" and not total_cost:
+        embed.add_field(name="Production Cost", value="Mystery Box cost pending", inline=True)
+        profit_value = "Pending production cost"
+    else:
+        embed.add_field(name="Production Cost", value=f"**{money(total_cost)}**", inline=True)
+        profit_value = f"**{money(total_profit)}** ({deal.profit_margin:.1f}%)"
     embed.add_field(
         name="Gross Profit",
-        value=f"**{money(total_profit)}** ({deal.profit_margin:.1f}%)",
+        value=profit_value,
         inline=True,
     )
     awarded_points = int(result.get("loyalty_awarded", deal.loyalty_points))
@@ -746,14 +781,9 @@ class ExpressSaleView(discord.ui.View):
     def __init__(self, customer_name: str):
         super().__init__(timeout=180)
         self.customer_name = customer_name
-        short_labels = {
-            "quick_fix": "Quick Fix", "happy_meal": "Happy Meal",
-            "sweet_treat": "Sweet Treat", "mega_deal": "Mega Deal",
-            "blue_light": "Blue Light", "share_box": "Share Box",
-        }
         for index, deal in enumerate(DEALS.values()):
             button = discord.ui.Button(
-                label=short_labels.get(deal.key, deal.name), emoji="🍔",
+                label=deal.name.removeprefix("Casey’s "), emoji="🍔",
                 style=discord.ButtonStyle.success, row=0 if index < 3 else 1)
 
             async def callback(interaction, selected=deal.key):
@@ -1496,7 +1526,7 @@ class CustomRewardRequestView(discord.ui.View):
             ("Decline", "✖️", discord.ButtonStyle.danger, "declined"),
         ):
             button = discord.ui.Button(label=label, emoji=emoji, style=style,
-                                       custom_id=f"snr:custom_reward:{self.request_id}:{decision}")
+                                       custom_id=f"caseys:custom_reward:{self.request_id}:{decision}")
 
             async def callback(interaction, chosen=decision):
                 if not await require_staff(interaction):
@@ -1558,9 +1588,9 @@ class LiveActionRequestView(discord.ui.View):
         super().__init__(timeout=None)
         self.action_id = int(action_id)
         reply = discord.ui.Button(label="Reply & Resolve", emoji="💬", style=discord.ButtonStyle.success,
-                                  custom_id=f"snr:live_action:{self.action_id}:reply")
+                                  custom_id=f"caseys:live_action:{self.action_id}:reply")
         decline = discord.ui.Button(label="Decline", emoji="✖️", style=discord.ButtonStyle.danger,
-                                    custom_id=f"snr:live_action:{self.action_id}:decline")
+                                    custom_id=f"caseys:live_action:{self.action_id}:decline")
 
         async def reply_callback(interaction):
             if await require_staff(interaction):
@@ -1778,7 +1808,7 @@ class LowRatingView(discord.ui.View):
         self.review_id = int(review_id)
         button = discord.ui.Button(label="Mark Customer Helped", emoji="✅",
                                    style=discord.ButtonStyle.success,
-                                   custom_id=f"snr:low-rating:{self.review_id}:resolved")
+                                   custom_id=f"caseys:low-rating:{self.review_id}:resolved")
 
         async def callback(interaction):
             if not (has_role(interaction, MANAGER_ROLE_NAME) or is_owner(interaction)):
@@ -1814,7 +1844,7 @@ class SupportRequestView(discord.ui.View):
         self.support_id = int(support_id)
         button = discord.ui.Button(label="Mark Problem Resolved", emoji="✅",
                                    style=discord.ButtonStyle.success,
-                                   custom_id=f"snr:support:{self.support_id}:resolved")
+                                   custom_id=f"caseys:support:{self.support_id}:resolved")
 
         async def callback(interaction):
             if not await require_staff(interaction):
@@ -1882,9 +1912,9 @@ class RaffleRequestView(discord.ui.View):
         super().__init__(timeout=None)
         self.request_id = int(request_id)
         confirm = discord.ui.Button(label="Confirm Payment", emoji="✅", style=discord.ButtonStyle.success,
-                                    custom_id=f"snr:raffle:{self.request_id}:confirm")
+                                    custom_id=f"caseys:raffle:{self.request_id}:confirm")
         reject = discord.ui.Button(label="Reject & Release", emoji="↩️", style=discord.ButtonStyle.danger,
-                                   custom_id=f"snr:raffle:{self.request_id}:reject")
+                                   custom_id=f"caseys:raffle:{self.request_id}:reject")
 
         async def resolve(interaction, approve):
             if not await require_staff(interaction):
@@ -2390,7 +2420,7 @@ class PackClaimView(discord.ui.View):
         self.claim_id = claim_id
         for status, label, style in [('fulfilled', 'Handed Over', discord.ButtonStyle.success),
                                      ('cancelled', 'Cancel & Keep Stickers', discord.ButtonStyle.danger)]:
-            button = discord.ui.Button(label=label, style=style, custom_id=f'snr:pack:{claim_id}:{status}')
+            button = discord.ui.Button(label=label, style=style, custom_id=f'caseys:pack:{claim_id}:{status}')
             async def callback(interaction, target=status):
                 if not await require_staff(interaction):
                     return
@@ -2497,6 +2527,10 @@ def delivery_order_embed(row):
                 projected_vip = vip_level_for_sales(
                     projected_sales, customer.get('vip_override') if customer else None)
                 loyalty += deal.loyalty_points + int(projected_vip['bonus_points'])
+    if any(item["key"] == "blue_light" for item in items):
+        embed.add_field(name="Blue Light ID required",
+                        value="Check Police, UHS or Fire Service ID before handing over this order.",
+                        inline=False)
     embed.add_field(name='Order Items', value="\n".join(lines)[:1024] or row['deal_name'], inline=False)
     subtotal = int(row.get('subtotal') or row['price'])
     fee = int(row.get('delivery_fee') or 0)
@@ -2582,7 +2616,7 @@ class DeliveryFeeView(discord.ui.View):
             ('Waive Fee', '🕊️', discord.ButtonStyle.secondary, 'waived'),
         ):
             button = discord.ui.Button(label=label, emoji=emoji, style=style,
-                                       custom_id=f'snr:delivery_fee:{self.fee_id}:{target}')
+                                       custom_id=f'caseys:delivery_fee:{self.fee_id}:{target}')
 
             async def callback(interaction, chosen=target):
                 if not await require_staff(interaction):
@@ -2622,34 +2656,34 @@ class DeliveryOrderView(discord.ui.View):
         fulfillment = (row.get('fulfillment_type') or 'delivery') if row else 'delivery'
         if fulfillment == 'instore':
             action = discord.ui.Button(label='Confirm Payment', emoji='💳', style=discord.ButtonStyle.success,
-                                       custom_id=f'snr:delivery:{self.order_id}:paid')
+                                       custom_id=f'caseys:delivery:{self.order_id}:paid')
             target = 'paid'
         elif status == 'pending':
             accept_label = 'Accept Pickup Order' if fulfillment == 'pickup' else 'Accept Delivery'
             action = discord.ui.Button(label=accept_label, emoji='✅', style=discord.ButtonStyle.primary,
-                                       custom_id=f'snr:delivery:{self.order_id}:accepted')
+                                       custom_id=f'caseys:delivery:{self.order_id}:accepted')
             target = 'accepted'
         elif status == 'accepted':
             if fulfillment == 'pickup':
                 action = discord.ui.Button(label='Ready for Collection', emoji='🛍️', style=discord.ButtonStyle.success,
-                                           custom_id=f'snr:delivery:{self.order_id}:ready_for_pickup')
+                                           custom_id=f'caseys:delivery:{self.order_id}:ready_for_pickup')
                 target = 'ready_for_pickup'
             else:
                 action = discord.ui.Button(label='Driver On The Way', emoji='🚗', style=discord.ButtonStyle.primary,
-                                           custom_id=f'snr:delivery:{self.order_id}:on_way')
+                                           custom_id=f'caseys:delivery:{self.order_id}:on_way')
                 target = 'on_way'
         elif status == 'on_way':
             action = discord.ui.Button(label='Driver Has Arrived', emoji='📍', style=discord.ButtonStyle.primary,
-                                       custom_id=f'snr:delivery:{self.order_id}:arrived')
+                                       custom_id=f'caseys:delivery:{self.order_id}:arrived')
             target = 'arrived'
         else:
             paid_label = 'Collected & Customer Paid' if fulfillment == 'pickup' else 'Delivered & Customer Paid'
             action = discord.ui.Button(label=paid_label, emoji='💷', style=discord.ButtonStyle.success,
-                                       custom_id=f'snr:delivery:{self.order_id}:paid')
+                                       custom_id=f'caseys:delivery:{self.order_id}:paid')
             target = 'paid'
         cancel = discord.ui.Button(
             label='Cancel Order', emoji='✖️', style=discord.ButtonStyle.danger,
-            custom_id=f'snr:delivery:{self.order_id}:cancelled',
+            custom_id=f'caseys:delivery:{self.order_id}:cancelled',
         )
 
         async def action_callback(interaction, chosen=target):
@@ -2665,7 +2699,7 @@ class DeliveryOrderView(discord.ui.View):
         if status == 'arrived' and fulfillment == 'delivery':
             wasted = discord.ui.Button(label='Wasted Journey — Charge £500', emoji='⚠️',
                                        style=discord.ButtonStyle.danger,
-                                       custom_id=f'snr:delivery:{self.order_id}:wasted_journey')
+                                       custom_id=f'caseys:delivery:{self.order_id}:wasted_journey')
 
             async def wasted_callback(interaction):
                 await self._update(interaction, 'wasted_journey')
@@ -2894,11 +2928,11 @@ class AccountRequestView(discord.ui.View):
         self.request_id = int(request_id)
         approve = discord.ui.Button(
             label='Approve Account', emoji='✅', style=discord.ButtonStyle.success,
-            custom_id=f'snr:account:{self.request_id}:approved',
+            custom_id=f'caseys:account:{self.request_id}:approved',
         )
         reject = discord.ui.Button(
             label='Reject', emoji='✖️', style=discord.ButtonStyle.danger,
-            custom_id=f'snr:account:{self.request_id}:rejected',
+            custom_id=f'caseys:account:{self.request_id}:rejected',
         )
 
         async def approve_callback(interaction):
@@ -3225,9 +3259,6 @@ async def setup_hook() -> None:
         bot.add_view(LiveActionRequestView(row['id']))
     for row in services.pending_rewards():
         bot.add_view(CustomRewardRequestView(row['id']))
-    result = db.import_legacy_json(LEGACY_DATA_FILE)
-    if result["imported"]:
-        print(f"Imported {result['imported']} legacy customers.")
     if GUILD_ID:
         guild = discord.Object(id=GUILD_ID)
         bot.tree.copy_global_to(guild=guild)

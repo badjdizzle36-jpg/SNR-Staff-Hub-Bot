@@ -15,7 +15,7 @@ from threading import Thread
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
-from customer_accounts import Accounts, SECURITY_QUESTIONS
+from customer_accounts import Accounts, SECURITY_QUESTIONS, MIN_PASSWORD_LENGTH
 from customer_services import ACTION_LABELS, CustomerServices
 from delivery_orders import DeliveryStore
 from staff_shifts import StaffShifts
@@ -47,7 +47,20 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#f4ecd9"><link rel="icon" href="/diner-icon.png"><link rel="apple-touch-icon" href="/diner-icon.png"><link rel="stylesheet" href="/diner.css?v=2"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png"><link rel="apple-touch-icon" href="/diner-icon.png"><link rel="stylesheet" href="/diner.css?v=3"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+
+
+def menu_page() -> str:
+    deals = "".join(
+        f'<article class="menu-deal"><div><h2>{html.escape(deal.name)}</h2>'
+        f'<p>{html.escape(deal.item_summary)}</p></div>'
+        f'<strong class="price">£{deal.price:,}</strong></article>'
+        for deal in DEALS.values()
+    )
+    return page("Meal deals", f'''<section class="card diner-menu">
+      <a class="menu-art" href="/caseys-menu.jpg" aria-label="View the full Casey’s Diner poster"></a>
+      <h1>Meal deals</h1>{deals}<a class="back" href="/login">Log in to order</a>
+    </section>''')
 
 
 def question_options() -> str:
@@ -69,8 +82,8 @@ def login_page(message: str = "", selected: str = "", registering: bool = False)
     if registering:
         fields = f'''<form method="post" action="/request-access">
           <label for="username">Username</label><input id="username" name="name" minlength="2" maxlength="60" value="{username}" autocomplete="username" placeholder="Exact character name" required>
-          <label for="password">Password</label><input id="password" type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="At least 10 characters" required>
-          <label for="confirm">Confirm password</label><input id="confirm" type="password" name="confirm" minlength="10" maxlength="128" autocomplete="new-password" required>
+          <label for="password">Password</label><input id="password" type="password" name="password" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" placeholder="At least {MIN_PASSWORD_LENGTH} characters" required>
+          <label for="confirm">Confirm password</label><input id="confirm" type="password" name="confirm" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" required>
           <label for="question">Memorable question</label><select id="question" name="security_question" required><option value="" disabled selected>Choose a question</option>{questions}</select>
           <label for="answer">Memorable answer</label><input id="answer" type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" required>
           <button type="submit">Register</button></form>'''
@@ -84,8 +97,8 @@ def login_page(message: str = "", selected: str = "", registering: bool = False)
             <input name="name" aria-label="Username" autocomplete="username" placeholder="Exact character name" required>
             <select name="security_question" aria-label="Memorable question" required><option value="" disabled selected>Choose your memorable question</option>{questions}</select>
             <input type="password" name="security_answer" aria-label="Memorable answer" minlength="3" maxlength="80" placeholder="Memorable answer" required>
-            <input type="password" name="password" aria-label="New password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="New password" required>
-            <input type="password" name="confirm" aria-label="Confirm new password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Repeat new password" required>
+            <input type="password" name="password" aria-label="New password" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" placeholder="New password" required>
+            <input type="password" name="confirm" aria-label="Confirm new password" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" placeholder="Repeat new password" required>
             <button type="submit">Reset password</button>
           </form></details>'''
     login_current = ' aria-current="page"' if not registering else ''
@@ -96,7 +109,7 @@ def login_page(message: str = "", selected: str = "", registering: bool = False)
           <a href="/login"{login_current}>Login</a><a href="/login?tab=register"{register_current}>Register</a>
         </nav>{notice}{fields}
         <a class="diner-home-link" href="/home">← Return to home page</a>
-        <p class="diner-welcome">Welcome to Casey’s Diner</p>
+        <p class="diner-welcome"><a href="/menu">View meal deals</a></p>
       </section>''')
 
 
@@ -112,8 +125,8 @@ def staff_reset_page(name: str, code: str, message: str = "") -> str:
       <form method="post" action="/staff-reset" style="flex-direction:column">
         <input type="hidden" name="name" value="{html.escape(name, quote=True)}">
         <input type="hidden" name="code" value="{html.escape(code, quote=True)}">
-        <input type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Create new password (10+ characters)" required>
-        <input type="password" name="confirm" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Repeat new password" required>
+        <input type="password" name="password" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" placeholder="Create new password ({MIN_PASSWORD_LENGTH}+ characters)" required>
+        <input type="password" name="confirm" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" placeholder="Repeat new password" required>
         <button type="submit">Save My New Password</button>
       </form>
       <div class="notice">diner staff cannot see your new password.</div>
@@ -564,7 +577,7 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             cookie = SimpleCookie()
             try:
                 cookie.load(self.headers.get("Cookie", ""))
-                return cookie["snr_session"].value if "snr_session" in cookie else ""
+                return cookie["caseys_session"].value if "caseys_session" in cookie else ""
             except Exception:
                 return ""
 
@@ -615,7 +628,7 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
 
         @staticmethod
         def session_cookie(token: str) -> str:
-            return f"snr_session={token}; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=None; Partitioned"
+            return f"caseys_session={token}; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=None; Partitioned"
 
         def show_account(self) -> None:
             owner = self.owner()
@@ -786,8 +799,17 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     self.send_html(400, login_page("That password-reset link is incomplete."))
                 else:
                     self.send_html(200, staff_reset_page(name, code))
+            elif path == "/menu":
+                self.send_html(200, menu_page())
+            elif path == "/caseys-menu.jpg":
+                data = Path(__file__).with_name("caseys-menu.jpg").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
             elif path == "/home":
-                self.send_html(200, page("Casey’s Diner", '<section class="card diner-home"><h1>Welcome to Casey’s Diner</h1><p>Sign in to order food or use your loyalty points.</p><a class="back" href="/login">Log in</a> <a class="back" href="/login?tab=register">Register</a></section>'))
+                self.send_html(200, page("Casey’s Diner", '<section class="card diner-home"><h1>Welcome to Casey’s Diner</h1><p>Sign in to order food or use your loyalty points.</p><a class="back" href="/menu">View meal deals</a> <a class="back" href="/login">Log in</a> <a class="back" href="/login?tab=register">Register</a></section>'))
             elif path in ("/diner-icon.png", "/favicon.ico", "/snr-logo.png", "/snr-logo.jpg"):
                 data = Path(__file__).with_name("diner-icon.png").read_bytes()
                 self.send_response(200)
@@ -843,7 +865,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     self.send_html(200, page("Password reset", '''<section class="card"><div class="label">Password updated</div><h1>Your new password is ready</h1><p>The private reset link has now expired and all older sessions remain signed out.</p><a class="back" href="/">Log in to my card</a></section>'''))
                 elif path == "/logout":
                     accounts.logout(self.session_token())
-                    self.redirect("/", "snr_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned")
+                    self.redirect("/", "caseys_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned")
                 elif path == "/set-security":
                     owner = self.owner()
                     if not owner:

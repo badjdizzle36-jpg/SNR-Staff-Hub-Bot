@@ -6,6 +6,8 @@ import time
 
 from snr_core import normalize_name, utc_now
 
+MIN_PASSWORD_LENGTH = 6
+MAX_PASSWORD_LENGTH = 128
 ROUNDS = 600_000
 SESSION_SECONDS = 8 * 3600
 SECURITY_QUESTIONS = {
@@ -112,8 +114,8 @@ class Accounts:
         return token
 
     def set_password(self, name, code, password):
-        if not 10 <= len(password) <= 128:
-            raise ValueError('Choose a password between 10 and 128 characters.')
+        if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
+            raise ValueError('Choose a password between 6 and 128 characters.')
         if len(code)>100:
             raise ValueError('Setup code not accepted.')
         key = normalize_name(name)
@@ -266,8 +268,8 @@ class Accounts:
 
     def request_access(self, name, password, security_question=None, security_answer=None):
         """Create and activate a customer account immediately, then queue a staff notice."""
-        if not 10 <= len(password) <= 128:
-            raise ValueError('Choose a password between 10 and 128 characters.')
+        if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
+            raise ValueError('Choose a password between 6 and 128 characters.')
         if not 2 <= len(name.strip()) <= 60:
             raise ValueError('Use a character name between 2 and 60 characters.')
         answer = self._validate_security(security_question, security_answer or '')
@@ -319,8 +321,8 @@ class Accounts:
 
     def reset_with_answer(self, name, question, answer, new_password):
         """Reset without staff codes when the stored memorable answer matches."""
-        if not 10 <= len(new_password) <= 128:
-            raise ValueError('Choose a new password between 10 and 128 characters.')
+        if not MIN_PASSWORD_LENGTH <= len(new_password) <= MAX_PASSWORD_LENGTH:
+            raise ValueError('Choose a new password between 6 and 128 characters.')
         clean_answer = self._validate_security(question, answer)
         key = normalize_name(name)
         success = False

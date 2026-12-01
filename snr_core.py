@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import secrets
 import sqlite3
 from dataclasses import dataclass
@@ -54,8 +55,8 @@ class Deal:
 
     @property
     def production_cost(self) -> float:
-        if self.key == "sweet_treat":
-            return round(self.food * AVERAGE_DESSERT_COST, 2)
+        if self.key == "mystery_box":
+            return round(max(0.0, float(os.getenv("CASEYS_MYSTERY_BOX_COST", "0"))), 2)
         return round(
             (self.food * AVERAGE_FOOD_COST) + (self.drinks * AVERAGE_DRINK_COST),
             2,
@@ -71,13 +72,16 @@ class Deal:
 
 
 DEALS: dict[str, Deal] = {
-    "quick_fix": Deal("quick_fix", "Quick Fix", 150, 1, 1, 0, 0),
-    "happy_meal": Deal("happy_meal", "Happy Meal", 300, 2, 2, 0, 0),
-    "sweet_treat": Deal("sweet_treat", "Sweet Treat Deal", 400, 5, 0, 0, 0, "5 desserts"),
-    "mega_deal": Deal("mega_deal", "Mega Deal", 500, 4, 4, 1, 0),
-    "blue_light": Deal("blue_light", "Blue Light Deal", 600, 8, 8, 1, 0),
-    "share_box": Deal("share_box", "Share Box", 1200, 10, 10, 2, 0),
+    "single": Deal("single", "Casey’s Single Deal", 150, 1, 1, 0, 0),
+    "twin": Deal("twin", "Casey’s Twin Deal", 300, 2, 2, 0, 0),
+    "munch_box": Deal("munch_box", "Casey’s Munch Box", 500, 5, 5, 1, 0),
+    "blue_light": Deal("blue_light", "Casey’s Blue Light Deal", 700, 8, 8, 1, 0,
+                       "8 food + 8 drinks · Police, UHS and Fire Service · ID required"),
+    "mega_munch_box": Deal("mega_munch_box", "Casey’s Mega Munch Box", 900, 10, 10, 2, 0),
+    "mystery_box": Deal("mystery_box", "Casey’s Mystery Box", 1000, 0, 0, 2, 0,
+                        "Hot food + milkshakes + desserts"),
 }
+
 
 VIP_LEVELS = {
     "Regular": {"minimum_sales": 0, "bonus_points": 0, "bonus_tickets": 0, "delivery_fee": 100, "emoji": "🍔"},
