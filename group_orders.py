@@ -1,4 +1,5 @@
 """Private account invitations and shared baskets for Order With Friends."""
+from difflib import SequenceMatcher
 import json
 import secrets
 import time
@@ -73,6 +74,40 @@ class GroupOrders:
                 groups.append(group)
             return groups
 
+    def suggestions(self, host, group_id, query):
+        query = normalize_name(query)
+        if not 2 <= len(query) <= 60 or not any(char.isalnum() for char in query):
+            return []
+        with self.db.connect() as conn:
+            group = conn.execute("""SELECT id FROM friend_groups
+                WHERE id=? AND host=? AND status='draft' AND expires>?""",
+                                 (group_id, host, int(time.time()))).fetchone()
+            if not group:
+                return []
+            candidates = conn.execute("""SELECT c.customer_key, c.display_name
+                FROM customer_accounts a JOIN customers c USING(customer_key)
+                WHERE a.password_hash IS NOT NULL AND c.customer_key!=?
+                AND NOT EXISTS (SELECT 1 FROM friend_group_members m
+                    WHERE m.group_id=? AND m.customer_key=c.customer_key)
+                ORDER BY CASE WHEN c.customer_key=? THEN 0
+                              WHEN instr(c.customer_key, ?)=1 THEN 1
+                              WHEN instr(c.customer_key, ?)>0 THEN 2 ELSE 3 END,
+                         c.customer_key LIMIT 500""", (host, group_id, query, query, query)).fetchall()
+        scored = []
+        for row in candidates:
+            name = row["customer_key"]
+            if query in name:
+                rank = 0 if name.startswith(query) else 1
+                scored.append((rank, 0, name, row["display_name"]))
+            elif len(query) >= 3:
+                # Compare full names and word prefixes so short typos can still match.
+                chunks = [name[:len(query)], name]
+                chunks.extend(word[:len(query)] for word in name.split())
+                score = max(SequenceMatcher(None, query, part).ratio() for part in chunks)
+                if score >= .66:
+                    scored.append((2, -score, name, row["display_name"]))
+        return [{"key": name, "label": label} for _, _, name, label in sorted(scored)[:6]]
+
     def _invite(self, conn, group_id, host, target):
         if target == host or not 2 <= len(target) <= 60:
             raise ValueError("Enter a friend's exact Casey’s username.")
@@ -125,7 +160,7 @@ class GroupOrders:
             host = group["host"] == customer_key
             group_id = group["id"]
             if action == "invite" and host:
-                self._invite(conn, group_id, customer_key, normalize_name(data.get("friend", "")))
+                self._invite(conn, group_id, customer_key, normalize_name(data.get("friend_key") or data.get("friend", "")))
             elif action == "close" and host:
                 conn.execute("UPDATE friend_groups SET status='closed' WHERE id=?", (group_id,))
             elif (action == "join" and group["state"] == "invited") or (

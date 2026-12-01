@@ -70,9 +70,16 @@ def _draft(group, owner, token, delivery_open, delivery_fee):
     controls = ""
     if host:
         if len(members) < MAX_MEMBERS:
-            controls += _form(token, group_id, '<label>Friend’s Casey’s username'
-                              '<input name="friend" maxlength="60" required autocomplete="off"></label>'
-                              + _button("invite", "Send invite"), "friends-invite")
+            controls += _form(token, group_id, f'''<div class="friend-picker">
+                <label for="friend-{group_id}">Friend’s Casey’s username</label>
+                <input id="friend-{group_id}" name="friend" maxlength="60" required autocomplete="off"
+                    placeholder="Type part of their name" role="combobox" aria-autocomplete="list"
+                    aria-expanded="false" aria-controls="friend-options-{group_id}">
+                <input type="hidden" name="friend_key">
+                <div id="friend-options-{group_id}" class="friend-options" role="listbox"
+                    aria-label="Matching Casey’s accounts" hidden></div>
+                <small class="friend-search-status" role="status"></small>
+                </div>''' + _button("invite", "Send invite"), "friends-invite")
         if len(ready) == len(joined) and len(ready) >= 2:
             mode = '<label>Fulfilment<select name="fulfillment_type"><option value="pickup">Click &amp; Collect</option>'
             if delivery_open:

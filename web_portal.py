@@ -51,7 +51,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=10"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=11"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -675,7 +675,8 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
 
 
 class Limiter:
-    def __init__(self) -> None:
+    def __init__(self, max_requests=MAX_REQUESTS_PER_MINUTE) -> None:
+        self.max_requests = max_requests
         self.hits: dict[str, deque[float]] = defaultdict(deque)
 
     def allowed(self, address: str) -> bool:
@@ -683,7 +684,7 @@ class Limiter:
         bucket = self.hits[address]
         while bucket and bucket[0] < now - 60:
             bucket.popleft()
-        if len(bucket) >= MAX_REQUESTS_PER_MINUTE:
+        if len(bucket) >= self.max_requests:
             return False
         bucket.append(now)
         return True
@@ -697,6 +698,7 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
     # Refund reservations from the retired physical card-pack program.
     claims.retire_pending()
     friend_orders = GroupOrders(orders)
+    friend_lookup_limit = Limiter(60)
     form_secret = secrets.token_bytes(32)
 
     def signature(owner: str, token: str) -> str:
@@ -898,6 +900,113 @@ if (friends && inviteCount) {
     };
     setInterval(refreshGroups, 6000);
 }
+if (friends) {
+    const pickers = new WeakMap();
+    const control = node => node.closest(".friend-picker");
+    const textbox = picker => picker.querySelector('input[name="friend"]');
+    const listbox = picker => picker.querySelector(".friend-options");
+    const status = picker => picker.querySelector(".friend-search-status");
+    const options = picker => Array.from(listbox(picker).children);
+    const collapse = picker => {
+        const input = textbox(picker);
+        input.setAttribute("aria-expanded", "false");
+        input.removeAttribute("aria-activedescendant");
+        listbox(picker).hidden = true;
+    };
+    const highlight = (picker, index) => {
+        const rows = options(picker);
+        if (!rows.length) return;
+        rows.forEach((row, offset) => row.setAttribute("aria-selected", String(offset === index)));
+        textbox(picker).setAttribute("aria-activedescendant", rows[index].id);
+        rows[index].scrollIntoView({block:"nearest"});
+    };
+    const choose = (picker, option) => {
+        const state = pickers.get(picker);
+        if (state) state.abort();
+        const input = textbox(picker);
+        input.value = option.textContent;
+        picker.querySelector('input[name="friend_key"]').value = option.dataset.key;
+        collapse(picker);
+        status(picker).textContent = option.textContent + " selected.";
+        input.focus({preventScroll:true});
+    };
+    friends.addEventListener("input", event => {
+        const picker = control(event.target);
+        const input = event.target;
+        if (!picker || input !== textbox(picker)) return;
+        pickers.get(picker)?.abort();
+        const abort = new AbortController();
+        pickers.set(picker, abort);
+        const term = input.value.trim();
+        const list = listbox(picker);
+        picker.querySelector('input[name="friend_key"]').value = "";
+        list.replaceChildren();
+        collapse(picker);
+        status(picker).textContent = "";
+        if (term.length < 2) return;
+        setTimeout(async () => {
+            if (abort.signal.aborted) return;
+            try {
+                const group = input.form.elements.group_id.value;
+                const params = new URLSearchParams({group, q:term});
+                const response = await fetch("/friend-suggestions?" + params, {signal:abort.signal});
+                if (abort.signal.aborted || !picker.isConnected || document.activeElement !== input) return;
+                if (!response.ok) {
+                    status(picker).textContent = "Suggestions unavailable. Try again shortly.";
+                    return;
+                }
+                const result = await response.json();
+                if (abort.signal.aborted || document.activeElement !== input) return;
+                result.matches.forEach((match, index) => {
+                    const option = document.createElement("div");
+                    option.id = list.id + "-" + index;
+                    option.role = "option";
+                    option.setAttribute("aria-selected", "false");
+                    option.dataset.key = match.key;
+                    option.textContent = match.label;
+                    list.append(option);
+                });
+                list.hidden = !list.children.length;
+                input.setAttribute("aria-expanded", String(!list.hidden));
+                status(picker).textContent = list.hidden ? "No matching accounts." : list.children.length + " suggestions.";
+            } catch (error) {
+                if (!abort.signal.aborted) status(picker).textContent = "Suggestions unavailable. Try again shortly.";
+            }
+        }, 225);
+    });
+    friends.addEventListener("keydown", event => {
+        const picker = control(event.target);
+        if (!picker || event.target !== textbox(picker)) return;
+        if (event.key === "Escape") {
+            pickers.get(picker)?.abort();
+            collapse(picker);
+            return;
+        }
+        const rows = options(picker);
+        if (!rows.length || listbox(picker).hidden) return;
+        const selected = rows.findIndex(row => row.getAttribute("aria-selected") === "true");
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const index = event.key === "ArrowDown" ? (selected + 1) % rows.length :
+                selected <= 0 ? rows.length - 1 : selected - 1;
+            highlight(picker, index);
+        } else if (event.key === "Enter" && selected >= 0) {
+            event.preventDefault();
+            choose(picker, rows[selected]);
+        }
+    });
+    friends.addEventListener("mousedown", event => {
+        if (event.target.closest(".friend-options [role=option]")) event.preventDefault();
+    });
+    friends.addEventListener("click", event => {
+        const option = event.target.closest(".friend-options [role=option]");
+        if (option) choose(control(option), option);
+    });
+    friends.addEventListener("focusout", event => {
+        const picker = control(event.target);
+        if (picker) collapse(picker);
+    });
+}
 const passPanel = app.querySelector(".pass-panel");
 const passCount = app.querySelector("[data-pass-home-count]");
 const passOrderForm = app.querySelector(".delivery-form");
@@ -959,6 +1068,18 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                                       "confirmed": raffle["confirmed_numbers"],
                                       "pending": raffle["pending_numbers"]}
                                      if raffle else {"id": None, "status": "none", "confirmed": 0, "pending": 0}))
+            elif path == "/friend-suggestions":
+                owner = self.owner()
+                if not owner:
+                    self.send_json(401, {"error": "login_required"})
+                    return
+                if not friend_lookup_limit.allowed(owner):
+                    self.send_json(429, {"error": "slow_down"})
+                    return
+                query = parse_qs(parsed.query)
+                group_id = query.get("group", [""])[0][:20]
+                term = query.get("q", [""])[0][:61]
+                self.send_json(200, {"matches": friend_orders.suggestions(owner, group_id, term)})
             elif path == "/group-orders-status":
                 owner = self.owner()
                 customer = db.get_customer(owner) if owner else None

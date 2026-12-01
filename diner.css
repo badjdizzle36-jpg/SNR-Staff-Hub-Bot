@@ -516,3 +516,15 @@ button, .back, .diner-auth form[action="/login"] button {
 .friends-quantities input { width: 100%; min-width: 0; }
 .friends-invite, .friends-checkout { display: grid; gap: .55rem; }
 .friends-checkout { border-top: 1px solid #607087; padding-top: .6rem; }
+
+.friend-picker { display: grid; gap: .35rem; }
+.friend-options {
+  max-height: 14rem; overflow-y: auto; border: 1px solid #58c0d5;
+  border-radius: .65rem; background: #142433;
+}
+.friend-options [role="option"] { cursor: pointer; padding: .65rem .8rem; min-height: 44px; }
+.friend-options [role="option"] + [role="option"] { border-top: 1px solid #354a60; }
+.friend-options [role="option"]:hover,
+.friend-options [aria-selected="true"] { color: #b9f5ff; background: #284356; }
+.friend-search-status:empty { display: none; }
+.friend-search-status { color: #c4d5e3; }
