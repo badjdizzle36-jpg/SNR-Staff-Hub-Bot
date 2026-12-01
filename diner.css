@@ -758,3 +758,31 @@ button, .back, .diner-auth form[action="/login"] button {
   .home-order-meal .deal-photo { max-width: 20rem; margin-inline: auto; }
   .home-order-action button { width: 100%; }
 }
+
+.diner-bonus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .5rem .8rem;
+  padding: clamp(.75rem, 3vw, 1.1rem);
+  margin-bottom: .85rem;
+  border: 1px solid #d2a064;
+  border-radius: .75rem;
+  background: linear-gradient(120deg, #382520, #222b39 78%);
+  overflow-wrap: anywhere;
+}
+.diner-bonus-copy > small { color: #ffdeb1; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.diner-bonus h2 { margin: .2rem 0; color: #fff1dd; font-size: clamp(1.15rem, 4.5vw, 1.65rem); }
+.diner-bonus strong { color: #aff5f2; }
+.diner-bonus p { margin: .25rem 0 0; }
+.diner-bonus .diner-bonus-availability { color: #e4cbb3; font-size: .83rem; }
+.diner-bonus-art { width: clamp(6rem, 21vw, 11rem); }
+.diner-bonus button { min-height: 44px; justify-self: start; grid-column: 1 / -1; }
+.diner-bonus-next { grid-column: 1 / -1; border-top: 1px solid #756457; padding-top: .5rem; color: #e8d4c5; }
+.diner-bonus-checkout { padding: .5rem .65rem; background: #16313b; border: 1px solid #608c96; border-radius: .4rem; color: #ddfbf9; }
+.diner-bonus-checkout p { margin: 0; }
+.diner-bonus-checkout [hidden] { display: none; }
+@media (max-width: 490px) {
+  .diner-bonus-art { width: clamp(3.1rem, 18vw, 5.75rem); }
+  .diner-bonus button { width: 100%; }
+}

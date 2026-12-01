@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import diner_pass
+from daily_bonus import DAYS as BONUS_DAYS, requirement as bonus_requirement, reward_label as bonus_label
 from kitchen_rush import KitchenRush, DURATION, FOOD, TARGET
 from group_orders import GroupOrders, packing_list
 from group_portal import render_groups
@@ -52,7 +53,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=15"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=16"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -306,8 +307,69 @@ def quick_order_panel(rows, active, orders, service_mode, delivery_open, fee, pa
     </section>'''
 
 
+def daily_bonus_panel(offer, upcoming, ordering_open, has_active_order):
+    state = offer["state"]
+    if state == "paused" and not upcoming:
+        return ""
+    if state == "open":
+        availability = f'{offer["remaining"]} available today · One per account'
+    else:
+        availability = {"paused": "Today’s offer is paused.", "claimed": "You’ve already secured today’s bonus.",
+                        "upcoming": f'Opens at {offer["opens"]} UK time.',
+                        "ended": "Today’s offer has ended.", "sold_out": "All of today’s bonuses have been claimed."}[state]
+    name = html.escape(offer["title"])
+    art = (f'<div class="diner-bonus-art" data-deal="{offer["deal_key"]}" aria-hidden="true"><div class="deal-photo"></div></div>'
+           if offer["state"] == "open" and offer["deal_key"] != "group" else "")
+    next_line = (f'<small class="diner-bonus-next">Next · {BONUS_DAYS[upcoming["weekday"]]} · '
+                 f'{html.escape(bonus_label(upcoming))}</small>' if upcoming else "")
+    action = ""
+    if state == "open" and ordering_open and not has_active_order:
+        if offer["deal_key"] == "group":
+            action = '<button type="button" data-tab-target="order" data-group-focus>Order With Friends</button>'
+        else:
+            basket = html.escape(json.dumps({offer["deal_key"]: 1}), quote=True)
+            action = (f'<button type="button" data-tab-target="order" data-quick-basket="{basket}" '
+                      'data-order-mode="pickup">Get today’s bonus</button>')
+    close = "until midnight" if offer["closes"] == "24:00" else f'until {offer["closes"]} UK time'
+    hours = f" · {close}" if state == "open" else ""
+    return f'''<section class="diner-bonus" aria-labelledby="diner-bonus-title">
+      <div class="diner-bonus-copy">
+        <small>Casey’s Daily Bonus</small><h2 id="diner-bonus-title">{name}</h2>
+        <strong>{html.escape(bonus_label(offer))}</strong>
+        <p>{html.escape(bonus_requirement(offer))}</p>
+        <p class="diner-bonus-availability">{availability}{hours}</p>
+      </div>
+      {art}{action}{next_line}
+    </section>'''
+
+
+def bonus_checkout(offer):
+    if offer["state"] != "open" or offer["deal_key"] == "group":
+        return ""
+    return f'''<div class="diner-bonus-checkout">
+      <p id="bonus-instructions">{html.escape(bonus_requirement(offer))} Today’s bonus is {html.escape(bonus_label(offer))}.</p>
+      <p id="bonus-checkout" hidden>Daily Bonus · <strong>{html.escape(bonus_label(offer))}</strong> after payment.</p>
+    </div><input type="hidden" name="bonus_offer" id="bonus-offer" value="" data-revision="{offer["revision"]}"
+      data-deal-key="{offer["deal_key"]}" data-pickup-only="{int(offer["weekday"] == 6)}">'''
+
+
+def order_bonus_line(orders, order):
+    claim = orders.daily_bonus.claim(order["id"])
+    if not claim:
+        return ""
+    if order["status"] in ("cancelled", "wasted_journey"):
+        state = "Released"
+    elif order["status"] != "paid":
+        state = "Reserved until staff confirm payment"
+    elif claim["reward_kind"] in ("credit", "pickup_credit"):
+        state = "Available in your vouchers unless already used"
+    else:
+        state = "Handed out" if claim["handed_at"] else "Ready to collect from staff in-city"
+    return f'<p class="diner-bonus-checkout"><strong>{html.escape(bonus_label(claim))}</strong> · {state}</p>'
+
+
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
-                     services: CustomerServices, form_token: str, rows=None) -> str:
+                     services: CustomerServices, form_token: str, rows=None, offer=None) -> str:
     if rows is None:
         rows = orders.summary(customer["customer_key"])
     service = orders.service_mode()
@@ -334,7 +396,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                        f'<strong class="status-{"pending" if row["status"] in ACTIVE_ORDER_STATUSES else row["status"]}">'
                        f'{row_labels.get(row["status"], row["status"])}</strong><br>'
                        f'{html.escape(row["deal_name"])} • £{int(row["price"]):,}')
-        description += pass_reward_line(row)
+        description += pass_reward_line(row) + order_bonus_line(orders, row)
         reorder = ''
         if can_reorder and row["status"] == "paid" and not packing_list(orders.items(row)):
             payload = html.escape(json.dumps({item["key"]: int(item["quantity"]) for item in orders.items(row)}, separators=(",", ":")), quote=True)
@@ -395,7 +457,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
             f'{discount_line}{birthday_line}{voucher_line}<br>{charge_label}: {"FREE" if delivery_fee == 0 else f"£{delivery_fee:,}"}'
             f'<br><strong>Total owed: £{int(active["price"]):,}</strong><br>'
             f'{"At the Casey’s Diner counter" if instore else "Collection: Casey’s Diner" if pickup else "Delivery location: " + html.escape(active["postal"])}'
-            f'{driver}{note}{group_note}{pass_reward_line(active)}</div><div id="status-toast" role="status"></div><script src="/delivery.js" defer></script>'
+            f'{driver}{note}{group_note}{pass_reward_line(active)}{order_bonus_line(orders, active)}</div><div id="status-toast" role="status"></div><script src="/delivery.js" defer></script>'
         )
     elif fee:
         order_form = f'''<div class="debt-warning"><strong>⚠️ £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee from delivery order #{int(fee["order_id"])}.<br><br>New deliveries are unavailable until diner staff mark this fee as paid or waived.</div>'''
@@ -434,7 +496,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
             birthday_notice = (f'<div class="notice"><strong>🎂 Happy Birthday — {html.escape(birthday["reward"])}!</strong><br>Your birthday reward will be applied automatically to this order.</div>'
                                if birthday["eligible"] else "")
             checkout_vouchers = [row for row in services.vouchers(customer["customer_key"], active_only=True)
-                                 if row["voucher_kind"] in ("free_delivery", "percent", "fixed")]
+                                 if row["voucher_kind"] in ("free_delivery", "percent", "fixed", "pickup_fixed")]
             voucher_options = "".join(f'<option value="{html.escape(row["voucher_code"], quote=True)}">{html.escape(row["title"])} · {html.escape(row["voucher_code"])}</option>' for row in checkout_vouchers)
             voucher_select = (f'<label><strong>Use a voucher</strong><select name="voucher_code"><option value="">No voucher</option>{voucher_options}</select></label>'
                               if checkout_vouchers else "")
@@ -446,7 +508,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                   <input type="checkbox" id="use-diner-pass" name="use_diner_pass" value="{pass_state["stamps"]}">
                   <span><strong>Add my Diner Pass reward</strong><small>{html.escape(pass_reward.contents)}</small></span>
                 </label>'''
-            order_form = (availability if service["mode"] == "closed" else f'''{availability}{birthday_notice}<div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label><div class="deal-list">{choices}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br>Total before discounts: <span id="delivery-total">£{delivery_fee if drivers and delivery_open else 0:,}</span></div><input name="discount_code" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if drivers and delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
+            order_form = (availability if service["mode"] == "closed" else f'''{availability}{birthday_notice}<div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label><div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br>Total before discounts: <span id="delivery-total">£{delivery_fee if drivers and delivery_open else 0:,}</span></div><input name="discount_code" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if drivers and delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
         else:
             order_form = f'<div class="deal-list">{choices}</div><div class="notice">Online delivery is being set up. Please contact Casey’s Diner for now.</div>'
     return f'''<section class="app-page delivery" id="delivery"><h2 class="app-page-title">🍔 Click &amp; Collect or Delivery</h2><div class="drawer-body"><p class="muted">Choose your meals and quantities, then collect from Casey’s Diner or have them delivered.</p>{order_form}<details class="compact-info" id="previous-orders"><summary>Previous orders</summary><div class="history">{recent or '<p class="muted">No orders yet.</p>'}</div></details></div></section>'''
@@ -745,7 +807,11 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     invite_count = sum(group["my_state"] == "invited" for group in groups)
     delivery_open = bool(drivers and service["mode"] not in ("closed", "pickup_only", "delivery_paused"))
     quick_order = quick_order_panel(order_rows, active_order, orders, service["mode"], delivery_open, fee, pass_state)
-    group_html = render_groups(groups, customer["customer_key"], group_token, delivery_open, membership["delivery_fee"])
+    offer = orders.daily_bonus.today(customer["customer_key"])
+    daily_bonus = daily_bonus_panel(offer, orders.daily_bonus.next_offer(),
+                                    service["mode"] != "closed" and not fee and orders.configured(), active_order)
+    group_html = render_groups(groups, customer["customer_key"], group_token, delivery_open,
+                               membership["delivery_fee"], offer)
     account_tabs = (
         ("home", "⌂", "Home"),
         ("order", "☰", "Order"),
@@ -764,7 +830,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <header class="quick-app-head"><div class="quick-brand"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"></div><span class="quick-service {service_class}">● {service_text}</span></header>
       <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Diner Account</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
-      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{recovery}{quick_order}
+      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{recovery}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>{quick_order}
         <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
           <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
@@ -782,7 +848,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <summary>Order With Friends</summary>
         <p>Invite Casey’s accounts and place one order for the table.</p>
         <div id="friends-content">{group_html}</div>
-      </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows)}</div>
+      </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows, offer)}</div>
       <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{raffle_section(customer, raffles, raffle_token)}</div>
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">
         <section class="rewards-hub" aria-labelledby="rewards-title">
@@ -974,7 +1040,21 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 data = b'''document.addEventListener("DOMContentLoaded",()=>{
 const q=[...document.querySelectorAll(".deal-qty")],o=document.getElementById("delivery-subtotal"),z=document.getElementById("delivery-total"),f=document.querySelector(".delivery-form"),mode=document.getElementById("fulfillment-type"),loc=document.getElementById("delivery-location"),feeLabel=document.getElementById("order-fee-label"),fee=parseInt(f?.dataset.deliveryFee||"0",10);
 const currentFee=()=>mode?.value!=="delivery"?0:fee;const total=()=>{let t=0;q.forEach(x=>t+=(parseInt(x.value||"0",10)||0)*parseInt(x.dataset.price,10));if(o)o.textContent="\\u00a3"+t.toLocaleString("en-GB");if(z)z.textContent="\\u00a3"+(t+currentFee()).toLocaleString("en-GB")};const syncMode=()=>{const pickup=mode?.value!=="delivery";if(loc){loc.hidden=pickup;loc.required=!pickup}if(feeLabel)feeLabel.textContent=pickup?(mode?.value==="instore"?"In-store charge: FREE":"Pickup charge: FREE"):"Membership delivery: \\u00a3"+fee.toLocaleString("en-GB");total()};q.forEach(x=>x.addEventListener("input",total));mode?.addEventListener("change",syncMode);syncMode();
-document.querySelectorAll(".reorder-button").forEach(b=>b.addEventListener("click",()=>{try{const wanted=JSON.parse(b.dataset.reorder||"{}");q.forEach(x=>x.value=String(wanted[x.name.replace("qty_","")]||0));if(mode){const option=[...mode.options].find(x=>x.value===b.dataset.mode&&!x.disabled);mode.value=option?option.value:"pickup"}syncMode();const m=document.getElementById("reorder-message");if(m){m.textContent="Your previous basket is ready below. Check the amounts and press Place Order when ready.";m.classList.add("show")}f?.scrollIntoView({behavior:"smooth",block:"start"})}catch(e){}}));
+function syncBonus() {
+    const bonusField = document.getElementById("bonus-offer");
+    if (!bonusField) return;
+    const eligible = q.some(input => input.name === "qty_" + bonusField.dataset.dealKey && Number(input.value) > 0)
+        && (bonusField.dataset.pickupOnly !== "1" || mode.value === "pickup");
+    bonusField.value = eligible ? bonusField.dataset.revision : "";
+    document.getElementById("bonus-checkout").hidden = !eligible;
+    document.getElementById("bonus-instructions").hidden = eligible;
+}
+f?.addEventListener("input", syncBonus);
+f?.addEventListener("change", syncBonus);
+f?.addEventListener("submit", syncBonus);
+f?.addEventListener("bonus-updated", syncBonus);
+syncBonus();
+document.querySelectorAll(".reorder-button").forEach(b=>b.addEventListener("click",()=>{try{const wanted=JSON.parse(b.dataset.reorder||"{}");q.forEach(x=>x.value=String(wanted[x.name.replace("qty_","")]||0));if(mode){const option=[...mode.options].find(x=>x.value===b.dataset.mode&&!x.disabled);mode.value=option?option.value:"pickup"}syncMode();syncBonus();const m=document.getElementById("reorder-message");if(m){m.textContent="Your previous basket is ready below. Check the amounts and press Place Order when ready.";m.classList.add("show")}f?.scrollIntoView({behavior:"smooth",block:"start"})}catch(e){}}));
 f?.addEventListener("quick-basket", (event) => {
     const wanted = JSON.parse(event.detail.quickBasket);
     const hasBasket = q.some(input => Number(input.value) > 0);
@@ -1034,7 +1114,9 @@ const navigate = (name) => {
     show(name);
     app.scrollIntoView({block: "start"});
 };
-app.querySelectorAll("[data-tab-target]").forEach(control => control.addEventListener("click", () => {
+app.addEventListener("click", event => {
+    const control = event.target.closest("[data-tab-target]");
+    if (!control) return;
     navigate(control.dataset.tabTarget);
     if (control.hasAttribute("data-quick-basket")) {
         app.querySelector(".delivery-form")?.dispatchEvent(new CustomEvent("quick-basket", {detail: control.dataset}));
@@ -1064,7 +1146,7 @@ app.querySelectorAll("[data-tab-target]").forEach(control => control.addEventLis
             orders.scrollIntoView({block: "start"});
         }
     }
-}));
+});
 tabs.forEach((tab, index) => tab.addEventListener("keydown", event => {
     const next = {
         ArrowLeft: (index + tabs.length - 1) % tabs.length,
@@ -1227,6 +1309,35 @@ if (passPanel) setInterval(async () => {
     } catch (error) {}
 }, 5000);
 document.getElementById("rating-later")?.addEventListener("click",()=>document.getElementById("rating-popup")?.remove());
+const homeBonus = document.getElementById("home-bonus");
+const orderBonus = document.getElementById("order-bonus");
+let homeBonusRevision;
+let orderBonusRevision;
+let bonusLoading = false;
+async function refreshBonus() {
+    if (bonusLoading || document.hidden || !orderBonus || !["", "#home", "#order"].includes(location.hash)) return;
+    bonusLoading = true;
+    try {
+        const response = await fetch("/daily-bonus-status", {cache:"no-store"});
+        if (!response.ok) return;
+        const state = await response.json();
+        if (homeBonusRevision !== state.revision && !homeBonus.contains(document.activeElement)) {
+            homeBonus.innerHTML = state.home;
+            homeBonusRevision = state.revision;
+        }
+        // Keep terms that have already been shown for an eligible basket until it changes.
+        if (orderBonusRevision !== state.revision && !document.getElementById("bonus-offer")?.value) {
+            orderBonus.innerHTML = state.checkout;
+            orderBonusRevision = state.revision;
+            orderBonus.closest("form").dispatchEvent(new Event("bonus-updated"));
+        }
+    } catch (error) {
+        // Keep the current display if the connection drops.
+    } finally {
+        bonusLoading = false;
+    }
+}
+setInterval(refreshBonus, 15000);
 const reason=document.getElementById("low-rating-reason"),reasonSelect=reason?.querySelector("select");document.querySelectorAll('input[name="rating"]').forEach(x=>x.addEventListener("change",()=>{const low=parseInt(x.value,10)<=2;reason?.classList.toggle("show",low);if(reasonSelect)reasonSelect.required=low}));
 const banner=document.getElementById("customer-announcement"),bannerLabel=document.getElementById("announcement-label"),bannerMessage=document.getElementById("announcement-message"),bannerLabels={info:"Diner Update",promo:"Special Offer",urgent:"Important Notice"};
 const refreshBanner=async()=>{try{const r=await fetch("/announcement-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(!banner)return;banner.hidden=!d.active;if(d.active){const style=bannerLabels[d.style]?d.style:"info";banner.className="customer-banner banner-"+style;if(bannerLabel)bannerLabel.textContent=bannerLabels[style];if(bannerMessage)bannerMessage.textContent=d.message||""}}catch(e){}};setInterval(refreshBanner,5000);
@@ -1247,6 +1358,18 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(data)
+            elif path == "/daily-bonus-status":
+                owner = self.owner()
+                if not owner:
+                    self.send_json(401, {"error": "login_required"})
+                    return
+                offer = orders.daily_bonus.today(owner)
+                ordering_open = orders.service_mode()["mode"] != "closed" and orders.configured() and not orders.outstanding_fee(owner)
+                active = active_order_in(orders.summary(owner))
+                home = daily_bonus_panel(offer, orders.daily_bonus.next_offer(), ordering_open, active) if not active else ""
+                checkout = bonus_checkout(offer)
+                revision = hashlib.sha256((home + checkout).encode()).hexdigest()
+                self.send_json(200, {"home": home, "checkout": checkout, "revision": revision})
             elif path == "/announcement-status":
                 if not self.owner():
                     self.send_json(401, {"error": "login_required"})
@@ -1285,8 +1408,9 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 groups = friend_orders.view(owner)
                 delivery_open = bool(shifts.drivers_available() and orders.service_mode()["mode"] in ("open", "busy"))
                 fee = customer["membership"]["delivery_fee"]
-                rendered = render_groups(groups, owner, make_form_token(owner), delivery_open, fee)
-                revision = hashlib.sha256(repr((groups, delivery_open, fee)).encode()).hexdigest()
+                offer = orders.daily_bonus.today(owner)
+                rendered = render_groups(groups, owner, make_form_token(owner), delivery_open, fee, offer)
+                revision = hashlib.sha256(repr((groups, delivery_open, fee, offer)).encode()).hexdigest()
                 self.send_json(200, {"invites": sum(g["my_state"] == "invited" for g in groups),
                                      "html": rendered, "revision": revision})
             elif path == "/diner-pass-status":
@@ -1468,7 +1592,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     result = orders.create_cart_authenticated(
                         owner, quantities, data.get("postal", ""), key, data.get("notes", ""),
                         data.get("discount_code", ""), fulfillment_type, data.get("voucher_code", ""),
-                        diner_pass_reward=data.get("use_diner_pass", ""))
+                        diner_pass_reward=data.get("use_diner_pass", ""), bonus_offer=data.get("bonus_offer", ""))
                     if fulfillment_type == "instore":
                         self.redirect("/account#order")
                         return
@@ -1484,7 +1608,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     place = ("Collection: <strong>Casey’s Diner</strong>" if pickup else
                              f'Delivery location: <strong>{html.escape(result["postal"])}</strong>')
                     icon_title = "🛍️ Pickup order sent" if pickup else "🚗 Delivery order sent"
-                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Choose Track my order for live updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
+                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}{order_bonus_line(orders, result)}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Choose Track my order for live updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
                 elif path == "/review":
                     owner = self.owner()
                     if not owner:

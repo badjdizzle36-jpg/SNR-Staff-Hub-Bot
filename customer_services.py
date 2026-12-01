@@ -14,10 +14,21 @@ ACTION_LABELS = {
 }
 
 
+def ensure_voucher_schema(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS customer_vouchers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, voucher_code TEXT NOT NULL UNIQUE,
+        customer_key TEXT NOT NULL REFERENCES customers(customer_key),
+        customer_name TEXT NOT NULL, title TEXT NOT NULL, voucher_kind TEXT NOT NULL,
+        amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
+        source TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT,
+        used_at TEXT, used_by TEXT, used_by_name TEXT, order_id INTEGER);""")
+
+
 class CustomerServices:
     def __init__(self, db):
         self.db = db
         with db.connect() as conn:
+            ensure_voucher_schema(conn)
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS custom_reward_catalog (
                     code TEXT PRIMARY KEY, name TEXT NOT NULL, points_cost INTEGER NOT NULL,
@@ -34,13 +45,6 @@ class CustomerServices:
                     message_id TEXT, voucher_id INTEGER);
                 CREATE UNIQUE INDEX IF NOT EXISTS one_pending_custom_reward
                     ON custom_reward_requests(customer_key) WHERE status='pending';
-                CREATE TABLE IF NOT EXISTS customer_vouchers (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT, voucher_code TEXT NOT NULL UNIQUE,
-                    customer_key TEXT NOT NULL REFERENCES customers(customer_key),
-                    customer_name TEXT NOT NULL, title TEXT NOT NULL, voucher_kind TEXT NOT NULL,
-                    amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
-                    source TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT,
-                    used_at TEXT, used_by TEXT, used_by_name TEXT, order_id INTEGER);
                 CREATE TABLE IF NOT EXISTS customer_live_actions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     customer_key TEXT NOT NULL REFERENCES customers(customer_key),

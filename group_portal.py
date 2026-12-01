@@ -1,6 +1,7 @@
 """Order With Friends controls rendered for the signed-in account."""
 from html import escape
 
+from daily_bonus import reward_label as bonus_label
 from group_orders import MAX_MEMBERS
 from snr_core import DEALS
 
@@ -15,7 +16,7 @@ def _form(token, group_id, content, css=""):
             f'<input type="hidden" name="group_id" value="{group_id}">{content}</form>')
 
 
-def render_groups(groups, owner, token, delivery_open, delivery_fee):
+def render_groups(groups, owner, token, delivery_open, delivery_fee, offer=None):
     invitations = [g for g in groups if g["my_state"] == "invited"]
     drafts = [g for g in groups if g["status"] == "draft" and g["my_state"] != "invited"]
     recent = [g for g in groups if g["status"] == "submitted"]
@@ -25,7 +26,7 @@ def render_groups(groups, owner, token, delivery_open, delivery_fee):
                      + _form(token, group["id"], _button("join", "Join order") +
                              _button("decline", "Decline", "secondary"), "friends-actions") + '</article>')
     for group in drafts:
-        cards.append(_draft(group, owner, token, delivery_open, delivery_fee))
+        cards.append(_draft(group, owner, token, delivery_open, delivery_fee, offer))
     if not any(g["host"] == owner for g in drafts):
         buttons = _button("start", "Start a group order")
         if any(g["host"] == owner for g in recent):
@@ -43,7 +44,7 @@ def render_groups(groups, owner, token, delivery_open, delivery_fee):
     return "".join(cards)
 
 
-def _draft(group, owner, token, delivery_open, delivery_fee):
+def _draft(group, owner, token, delivery_open, delivery_fee, offer):
     group_id = group["id"]
     members = group["members"]
     current = next(m for m in members if m["customer_key"] == owner)
@@ -86,7 +87,11 @@ def _draft(group, owner, token, delivery_open, delivery_fee):
                 mode += f'<option value="delivery">Delivery · £{delivery_fee:,} fee</option>'
             mode += '</select></label>'
             location = '<label>Postal or location (delivery only)<input name="postal" maxlength="80"></label>' if delivery_open else ''
-            controls += _form(token, group_id, mode + location + "<p>The host pays the full total. Only people who joined and marked Ready are included.</p>" + _button("checkout", "Place group order"), "friends-checkout")
+            bonus = ""
+            if offer and offer["deal_key"] == "group" and offer["state"] == "open" and len(ready) >= 3 and subtotal >= 1000:
+                bonus = (f'<p class="diner-bonus-checkout">{escape(bonus_label(offer))} for the organiser after payment.</p>'
+                         f'<input type="hidden" name="bonus_offer" value="{offer["revision"]}">')
+            controls += _form(token, group_id, mode + location + bonus + "<p>The host pays the full total. Only people who joined and marked Ready are included.</p>" + _button("checkout", "Place group order"), "friends-checkout")
         controls += _form(token, group_id, _button("close", "Close group", "secondary"), "friends-actions")
     else:
         controls = _form(token, group_id, _button("decline", "Leave group", "secondary"), "friends-actions")

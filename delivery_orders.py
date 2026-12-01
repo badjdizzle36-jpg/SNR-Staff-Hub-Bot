@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import diner_pass
+from daily_bonus import DailyBonus
 
 from snr_core import DEALS, normalize_name, utc_now
 
@@ -152,6 +153,7 @@ class DeliveryStore:
                 (id,mode,updated_at) VALUES(1,'open',?)""", (utc_now(),))
             conn.execute("""INSERT OR IGNORE INTO web_customer_announcement
                 (id,message,style,active,updated_at) VALUES(1,'','info',0,?)""", (utc_now(),))
+        self.daily_bonus = DailyBonus(db)
 
     @staticmethod
     def audit(conn, action, details, staff_id=None, staff_name=None):
@@ -444,7 +446,7 @@ class DeliveryStore:
 
     def create_cart_authenticated(self, customer_key, quantities, postal, request_key, notes="",
                                   discount_code="", fulfillment_type="delivery", voucher_code="",
-                                  diner_pass_reward=0, *, group_items=None, connection=None):
+                                  diner_pass_reward=0, *, group_items=None, connection=None, bonus_offer=""):
         key = normalize_name(customer_key)
         fulfillment_type = str(fulfillment_type or "delivery").strip().lower()
         if fulfillment_type not in ("delivery", "pickup", "instore"):
@@ -559,8 +561,13 @@ class DeliveryStore:
                 elif voucher["voucher_kind"] == "percent":
                     remaining = max(0, subtotal - discount_amount - birthday_discount)
                     voucher_discount = min(remaining, (remaining * int(voucher["amount"]) + 50) // 100)
-                elif voucher["voucher_kind"] == "fixed":
-                    voucher_discount = min(max(0, subtotal - discount_amount - birthday_discount), int(voucher["amount"]))
+                elif voucher["voucher_kind"] in ("fixed", "pickup_fixed"):
+                    if voucher["voucher_kind"] == "pickup_fixed" and fulfillment_type != "pickup":
+                        raise ValueError("Use that diner credit on a Click & Collect order.")
+                    available = max(0, subtotal - discount_amount - birthday_discount)
+                    if voucher["source"].startswith("daily_bonus:") and available < int(voucher["amount"]):
+                        raise ValueError("Add enough food to use the full value of your diner credit, or remove it from checkout.")
+                    voucher_discount = min(available, int(voucher["amount"]))
                 else:
                     raise ValueError("Use that reward with diner staff in store.")
             total = subtotal - discount_amount - birthday_discount - voucher_discount + delivery_fee
@@ -587,6 +594,8 @@ class DeliveryStore:
                  config["channel_id"], config["guild_id"], items_json, notes, utc_now(), subtotal,
                  delivery_fee, discount_amount, entered_code or None, membership["name"], fulfillment_type,
                  birthday_discount, birthday_year, voucher_code or None, voucher_discount, pass_stamps))
+            self.daily_bonus.reserve(conn, cursor.lastrowid, key, fulfillment_type, subtotal,
+                                     total - delivery_fee, items, bonus_offer)
             if voucher_code:
                 conn.execute("""UPDATE customer_vouchers SET status='reserved',order_id=?
                     WHERE voucher_code=? AND status='active'""", (cursor.lastrowid, voucher_code))
@@ -1012,6 +1021,10 @@ class DeliveryStore:
                  str(staff_id), staff_name))
             conn.execute("""UPDATE web_delivery_orders SET status='wasted_journey',resolved_at=?,
                 resolved_by=?,status_updated_at=? WHERE id=?""", (now, str(staff_id), now, order_id))
+            if row["voucher_code"]:
+                conn.execute("""UPDATE customer_vouchers SET status='active',order_id=NULL
+                    WHERE voucher_code=? AND status='reserved' AND source LIKE 'daily_bonus:%'""",
+                    (row["voucher_code"],))
             self.audit(conn, "web_delivery_wasted_journey",
                        f"order={order_id};fee={cursor.lastrowid};amount=500", str(staff_id), staff_name)
             fee = conn.execute("SELECT * FROM delivery_fees WHERE id=?", (cursor.lastrowid,)).fetchone()
@@ -1205,6 +1218,7 @@ class DeliveryStore:
             conn.execute("""UPDATE customer_vouchers SET status='used',used_at=?,used_by=?,used_by_name=?
                 WHERE voucher_code=? AND status='reserved'""",
                 (now, str(staff_id), staff_name, order["voucher_code"]))
+        self.daily_bonus.issue_credit(conn, order, now)
         self.audit(conn, "web_delivery_paid", f"order={order_id};transactions={transaction_ids}",
                    str(staff_id), staff_name)
         return dict(conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (order_id,)).fetchone())

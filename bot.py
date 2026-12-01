@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import diner_pass
+from daily_bonus import DAYS as BONUS_DAYS, reward_label as bonus_label
 from group_orders import packing_list
 
 import discord
@@ -2214,6 +2215,100 @@ class RaffleCentreView(discord.ui.View):
 
 
 
+class DailyBonusEdit(discord.ui.Modal, title="Edit Daily Bonus"):
+    def __init__(self, offer):
+        super().__init__()
+        self.weekday = offer["weekday"]
+        self.offer_title = discord.ui.TextInput(label="Offer name", default=offer["title"], max_length=60)
+        self.hours = discord.ui.TextInput(label="UK hours (HH:MM-HH:MM)",
+                                         default=f'{offer["opens"]}-{offer["closes"]}', max_length=20)
+        self.cap = discord.ui.TextInput(label="Daily cap (0 pauses this day)", default=str(offer["claim_limit"]), max_length=3)
+        self.perk = discord.ui.TextInput(label="Perk and amount", placeholder="cash:50 or pack:1",
+                                        default=f'{offer["reward_kind"]}:{offer["amount"]}', max_length=24)
+        for field in (self.offer_title, self.hours, self.cap, self.perk):
+            self.add_item(field)
+
+    async def on_submit(self, interaction):
+        if not await require_owner(interaction):
+            return
+        try:
+            orders.daily_bonus.edit(self.weekday, self.offer_title.value, self.hours.value,
+                                    self.cap.value, self.perk.value, interaction.user.id, str(interaction.user))
+        except ValueError as error:
+            await send_ephemeral(interaction, str(error))
+            return
+        await send_ephemeral(interaction, f"Saved the recurring {BONUS_DAYS[self.weekday]} offer. Existing claims keep their original perk.")
+
+
+class DailyBonusView(discord.ui.View):
+    def __init__(self, editable):
+        super().__init__()
+        if editable:
+            edit_day = discord.ui.Select(placeholder="Choose a weekday to edit",
+                                          options=[discord.SelectOption(label=day, value=str(index))
+                                                   for index, day in enumerate(BONUS_DAYS)])
+
+            async def edit(interaction):
+                if await require_owner(interaction):
+                    weekday = int(edit_day.values[0])
+                    await interaction.response.send_modal(DailyBonusEdit(orders.daily_bonus.week()[weekday]))
+
+            edit_day.callback = edit
+            self.add_item(edit_day)
+
+    @discord.ui.button(label="Awaiting Handout", style=discord.ButtonStyle.primary)
+    async def handouts(self, interaction, button):
+        if not await require_staff(interaction):
+            return
+        rows = orders.daily_bonus.awaiting(str(interaction.guild_id), 5)
+        await interaction.response.defer(ephemeral=True)
+        if not rows:
+            await interaction.followup.send("No paid cash or item bonuses are awaiting handout.", ephemeral=True)
+        for row in rows:
+            await interaction.followup.send(
+                f'**Order #{row["order_id"]}** · {discord.utils.escape_markdown(row["customer_name"])}\n'
+                f'{bonus_label(row)}. Confirm after handing it out in-city.',
+                view=BonusHandoutView(row["order_id"]), ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none())
+
+    @discord.ui.button(label="Last 7 Days", style=discord.ButtonStyle.secondary)
+    async def results(self, interaction, button):
+        if not await require_staff(interaction):
+            return
+        report = orders.daily_bonus.report(interaction.guild_id)
+        lines = [f'{r["offer_date"]} · {r["placed"]} placed · {r["paid"]} paid · '
+                 f'{r["handed"]} handed out · {r["credits"]} credits issued' for r in report]
+        await send_ephemeral(interaction, "**Daily Bonus results**\n" + ("\n".join(lines) or "No bonus orders yet."))
+
+
+class BonusHandoutView(discord.ui.View):
+    def __init__(self, order_id):
+        super().__init__(timeout=None)
+        self.order_id = int(order_id)
+        handout = discord.ui.Button(label="Mark Bonus Handed Out", style=discord.ButtonStyle.success,
+                                    custom_id=f"caseys:bonus:{self.order_id}:handed")
+        handout.callback = self.handout
+        self.add_item(handout)
+
+    async def handout(self, interaction):
+        if not await require_staff(interaction):
+            return
+        try:
+            orders.daily_bonus.hand_out(self.order_id, interaction.guild_id, interaction.user.id, str(interaction.user))
+        except ValueError as error:
+            await send_ephemeral(interaction, str(error))
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            if interaction.message and interaction.message.embeds:
+                await interaction.message.edit(embed=delivery_order_embed(orders.get(self.order_id)), view=None)
+            elif interaction.message:
+                await interaction.message.edit(view=None)
+        except discord.HTTPException:
+            logging.exception("Daily Bonus handout saved but order ticket could not be refreshed: %s", self.order_id)
+        await interaction.followup.send("Bonus marked handed out.", ephemeral=True)
+
+
 class MoreToolsView(discord.ui.View):
     """Occasional staff tools, kept off the everyday hub."""
 
@@ -2239,6 +2334,22 @@ class MoreToolsView(discord.ui.View):
                 "⭐ **Verified Driver & Experience Ratings**\nChoose the period you want to check.",
                 view=ReviewPeriodView())
 
+
+    @discord.ui.button(label="Daily Bonus", emoji="🎁", style=discord.ButtonStyle.primary, row=2)
+    async def daily_bonus(self, interaction, button):
+        if not await require_staff(interaction):
+            return
+        embed = branded_embed(title="Casey’s Daily Bonus", colour=discord.Colour.gold())
+        today = orders.daily_bonus.today()
+        for offer in orders.daily_bonus.week():
+            day = offer["weekday"]
+            title = discord.utils.escape_markdown(offer["title"])
+            hours = f'{offer["opens"]}–{offer["closes"]} UK · {offer["claim_limit"]} per day' if offer["claim_limit"] else "Paused"
+            embed.add_field(name=f"{BONUS_DAYS[day]} · {title}",
+                            value=f"{bonus_label(offer)}\n{hours}", inline=False)
+        if today["claim_limit"]:
+            embed.set_footer(text=f'Today · {today["remaining"]} slots remaining')
+        await send_ephemeral(interaction, embed=embed, view=DailyBonusView(is_owner(interaction)))
 
     @discord.ui.button(label="Owner Admin", emoji="👑", style=discord.ButtonStyle.danger, row=1)
     async def owner_admin(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -2641,6 +2752,17 @@ def delivery_order_embed(row):
     if reward:
         reward_state = {"paid": "Redeemed", "cancelled": "Released", "wasted_journey": "Released"}.get(row["status"], "Include with order")
         embed.add_field(name=f"🎟️ Diner Pass · {reward_state}", value=reward.contents, inline=False)
+    claim = orders.daily_bonus.claim(row["id"])
+    if claim:
+        if row["status"] in ("cancelled", "wasted_journey"):
+            bonus_state = "Released"
+        elif row["status"] != "paid":
+            bonus_state = "Reserved · confirm payment first"
+        elif claim["reward_kind"] in ("credit", "pickup_credit"):
+            bonus_state = "Credit issued to the customer"
+        else:
+            bonus_state = "Handed out" if claim["handed_at"] else "Hand out in-city to the named customer"
+        embed.add_field(name="Daily Bonus", value=f"{bonus_label(claim)} · {bonus_state}", inline=False)
     subtotal = int(row.get('subtotal') or row['price'])
     fee = int(row.get('delivery_fee') or 0)
     discount = int(row.get('discount_amount') or 0)
@@ -2891,6 +3013,10 @@ class DeliveryOrderView(discord.ui.View):
         finished = target in ('paid', 'cancelled', 'wasted_journey')
         next_view = (DeliveryFeeView(fee['id']) if target == 'wasted_journey'
                      else None if finished else DeliveryOrderView(self.order_id))
+        if target == 'paid':
+            bonus = orders.daily_bonus.claim(self.order_id)
+            if bonus and bonus["reward_kind"] in ("cash", "pack") and not bonus["handed_at"]:
+                next_view = BonusHandoutView(self.order_id)
         next_embed = delivery_fee_embed(orders.fee_get(fee['id'])) if target == 'wasted_journey' else delivery_order_embed(row)
         if finished:
             try:
@@ -3350,6 +3476,8 @@ async def setup_hook() -> None:
     bot.add_view(LegacyStaffPanel())
     for row in orders.pending():
         bot.add_view(DeliveryOrderView(row['id']))
+    for row in orders.daily_bonus.awaiting():
+        bot.add_view(BonusHandoutView(row["order_id"]))
     for row in orders.outstanding_fees():
         bot.add_view(DeliveryFeeView(row['id']))
     for row in orders.open_low_reviews():
