@@ -8,6 +8,8 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import urlencode
 
+import diner_pass
+
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -2625,6 +2627,10 @@ def delivery_order_embed(row):
                         value="Check Police, UHS or Fire Service ID before handing over this order.",
                         inline=False)
     embed.add_field(name='Order Items', value="\n".join(lines)[:1024] or row['deal_name'], inline=False)
+    reward = diner_pass.reward_at(row.get("diner_pass_stamps", 0))
+    if reward:
+        reward_state = {"paid": "Redeemed", "cancelled": "Released", "wasted_journey": "Released"}.get(row["status"], "Include with order")
+        embed.add_field(name=f"🎟️ Diner Pass · {reward_state}", value=reward.contents, inline=False)
     subtotal = int(row.get('subtotal') or row['price'])
     fee = int(row.get('delivery_fee') or 0)
     discount = int(row.get('discount_amount') or 0)

@@ -4,6 +4,8 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import diner_pass
+
 from snr_core import DEALS, normalize_name, utc_now
 
 ACTIVE_STATUSES = ("pending", "accepted", "on_way", "arrived", "ready_for_pickup", "processing")
@@ -126,6 +128,7 @@ class DeliveryStore:
                 ("late_alert_level", "INTEGER NOT NULL DEFAULT 0"),
                 ("voucher_code", "TEXT"),
                 ("voucher_discount", "INTEGER NOT NULL DEFAULT 0"),
+                ("diner_pass_stamps", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE web_delivery_orders ADD COLUMN {name} {definition}")
@@ -427,8 +430,20 @@ class DeliveryStore:
         return {"saved": bool(row), "date": display, "eligible": eligible, "reason": reason,
                 "reward": reward, "active": bool(config and config["active"])}
 
+    def diner_pass_status(self, customer_key):
+        key = normalize_name(customer_key)
+        with self.db.connect() as conn:
+            conn.execute("BEGIN")
+            stamps = max(0, min(diner_pass.MAX_STAMPS, diner_pass.balance(conn, key)))
+            reserved = conn.execute("""SELECT id, diner_pass_stamps FROM web_delivery_orders
+                WHERE customer_key=?
+                AND status IN ('pending','accepted','on_way','arrived','ready_for_pickup','processing')""", (key,)).fetchone()
+        return {"stamps": stamps, "order_id": int(reserved["id"]) if reserved else None,
+                "reserved_stamps": int(reserved["diner_pass_stamps"]) if reserved else 0}
+
     def create_cart_authenticated(self, customer_key, quantities, postal, request_key, notes="",
-                                  discount_code="", fulfillment_type="delivery", voucher_code=""):
+                                  discount_code="", fulfillment_type="delivery", voucher_code="",
+                                  diner_pass_reward=0):
         key = normalize_name(customer_key)
         fulfillment_type = str(fulfillment_type or "delivery").strip().lower()
         if fulfillment_type not in ("delivery", "pickup", "instore"):
@@ -538,16 +553,29 @@ class DeliveryStore:
                 else:
                     raise ValueError("Use that reward with diner staff in store.")
             total = subtotal - discount_amount - birthday_discount - voucher_discount + delivery_fee
+            pass_stamps = 0
+            if diner_pass_reward:
+                if fulfillment_type not in ("pickup", "delivery"):
+                    raise ValueError("Use the Diner Pass on a pickup or delivery order.")
+                try:
+                    pass_stamps = int(diner_pass_reward)
+                except (ValueError, TypeError):
+                    raise ValueError("Refresh the Order tab to see your current Diner Pass reward.") from None
+                available = diner_pass.balance(conn, key)
+                if not 1 <= pass_stamps <= min(available, diner_pass.MAX_STAMPS):
+                    raise ValueError("Your Diner Pass changed. Refresh the Order tab before using a reward.")
+                if total <= delivery_fee:
+                    raise ValueError("Add a paid meal to use your Diner Pass reward.")
             cursor = conn.execute("""INSERT INTO web_delivery_orders
                 (customer_key,customer_name,deal_key,deal_name,price,postal,request_key,created_at,
                  channel_id,guild_id,items_json,notes,status_updated_at,subtotal,delivery_fee,
                  discount_amount,discount_code,membership_level,fulfillment_type,birthday_discount,
-                 birthday_reward_year,voucher_code,voucher_discount)
-                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 birthday_reward_year,voucher_code,voucher_discount,diner_pass_stamps)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (key, customer["display_name"], "cart", description, total, postal, request_key, utc_now(),
                  config["channel_id"], config["guild_id"], items_json, notes, utc_now(), subtotal,
                  delivery_fee, discount_amount, entered_code or None, membership["name"], fulfillment_type,
-                 birthday_discount, birthday_year, voucher_code or None, voucher_discount))
+                 birthday_discount, birthday_year, voucher_code or None, voucher_discount, pass_stamps))
             if voucher_code:
                 conn.execute("""UPDATE customer_vouchers SET status='reserved',order_id=?
                     WHERE voucher_code=? AND status='active'""", (cursor.lastrowid, voucher_code))
@@ -1127,9 +1155,17 @@ class DeliveryStore:
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             now = utc_now()
-            conn.execute("""UPDATE web_delivery_orders SET status='paid',resolved_at=?,resolved_by=?,
+            paid = conn.execute("""UPDATE web_delivery_orders SET status='paid',resolved_at=?,resolved_by=?,
                 sale_transaction_id=?,status_updated_at=? WHERE id=? AND status='processing'""",
                 (now, str(staff_id), transaction_ids, now, order_id))
+            if paid.rowcount != 1:
+                latest = conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (order_id,)).fetchone()
+                return dict(latest), results
+            pass_stamps = int(order["diner_pass_stamps"])
+            if pass_stamps:
+                diner_pass.event(conn, order["customer_key"], f"redeem:{order_id}", -pass_stamps, now)
+            elif int(order["price"]) > int(order["delivery_fee"]):
+                diner_pass.earn(conn, order["customer_key"], f"order:{order_id}", now)
             if order.get("birthday_reward_year"):
                 conn.execute("""UPDATE customer_birthdays SET last_reward_year=?
                     WHERE customer_key=?""", (int(order["birthday_reward_year"]), order["customer_key"]))

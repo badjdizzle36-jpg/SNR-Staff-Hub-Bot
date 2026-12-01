@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import diner_pass
+
 
 
 # Production costs supplied by Casey’s Diner management. Bulk prices are converted
@@ -138,6 +140,8 @@ class SNRDatabase:
         self.jackpot_pool_size = max(10, jackpot_pool_size)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
+        with self.connect() as conn:
+            diner_pass.initialize(conn)
 
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30)
@@ -505,6 +509,8 @@ class SNRDatabase:
                                 "loyalty_after": new_points_total}), now,
                 ),
             )
+            if charged_price and not (source_ref or "").startswith("delivery:"):
+                diner_pass.earn(conn, key, diner_pass.counter_visit_key(sale_id, source_ref), now)
             updated = conn.execute("SELECT * FROM customers WHERE customer_key = ?", (key,)).fetchone()
             if int(updated["loyalty_points"]) != new_points_total:
                 raise RuntimeError("The sale was stopped because its loyalty points did not save.")
@@ -628,6 +634,9 @@ class SNRDatabase:
                 revenue=MAX(0,revenue-?),food_sold=MAX(0,food_sold-?),
                 drinks_sold=MAX(0,drinks_sold-?),updated_at=? WHERE customer_key=?""",
                 (points, quantity, tickets, revenue, food, drinks, now, customer_key))
+            for row in rows:
+                visit = diner_pass.counter_visit_key(row["id"], row["source_ref"])
+                diner_pass.reverse_counter_visit(conn, customer_key, visit, now)
             remaining_points = int(conn.execute(
                 "SELECT loyalty_points FROM customers WHERE customer_key=?", (customer_key,)
             ).fetchone()["loyalty_points"])
