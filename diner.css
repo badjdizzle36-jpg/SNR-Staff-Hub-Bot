@@ -108,9 +108,7 @@ svg { max-width: 100%; height: auto; }
 .app-tab { flex-direction: column; gap: 0; padding: .25rem .08rem; font-size: clamp(.68rem, 2.6vw, .9rem); border-radius: .6rem; background: transparent; color: var(--ink); }
 .app-tab[aria-selected=true] { background: var(--red-ink); color: white; }
 .tab-icon { font-size: 1rem; }
-.member-actions, .quick-actions, .quick-metrics, .tier-cards, .raffle-stats { display: grid; gap: .6rem; margin: .8rem 0; grid-template-columns: repeat(auto-fit,minmax(min(100%, 8rem),1fr)); }
-.member-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
-.member-actions button { min-height: 66px; flex-direction: column; text-align: center; }
+.quick-actions, .quick-metrics, .tier-cards, .raffle-stats { display: grid; gap: .6rem; margin: .8rem 0; grid-template-columns: repeat(auto-fit,minmax(min(100%, 8rem),1fr)); }
 .quick-action, .membership-link, .secondary, .later { background: transparent; color: var(--teal-ink); border-color: var(--line); }
 .quick-metrics > div { padding: .65rem; border: 1px solid var(--line); border-radius: .75rem; }
 .quick-metrics small, .quick-metrics strong { display: block; }
@@ -172,8 +170,6 @@ svg { max-width: 100%; height: auto; }
 }
 
 .sale, .action-status { border-bottom: 1px solid var(--line); padding: .45rem 0; }
-.top-order { margin: .6rem; padding: .65rem; border: 1px solid var(--line); border-radius: .9rem; }
-.top-order button { width: 100%; justify-content: space-between; }
 .top-order-track { height: 6px; margin: .65rem 0; border-radius: 8px; background: #e5dece; overflow: hidden; }
 .top-order-track span { display: block; height: 100%; background: var(--teal-ink); }
 .top-order-steps, .order-progress { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem; color: var(--muted); font-size: .75rem; }
@@ -592,3 +588,44 @@ button, .back, .diner-auth form[action="/login"] button {
 .rewards-hub .pass-heading p { font-size: .875rem; }
 .rewards-hub .pass-tray { margin: .65rem 0; }
 .rewards-hub .pass-rules { margin-top: .55rem; }
+
+.home-order {
+  display: grid;
+  gap: .8rem;
+  margin: 0 0 .9rem;
+  padding: clamp(.8rem, 3vw, 1.25rem);
+  border: 1px solid #6e8592;
+  border-radius: .9rem;
+  background: linear-gradient(135deg, #233546, #172430 68%);
+  overflow-wrap: anywhere;
+}
+.home-order h2 { margin: 0 0 .3rem; color: #ffdfb2; font-size: clamp(1.2rem, 3.8vw, 1.5rem); }
+.home-order p { margin: 0; }
+.home-order small { color: #d0dce3; }
+.home-order-meal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: clamp(.65rem, 3vw, 1.1rem);
+  align-items: center;
+}
+.home-order-meal p + p, .home-order-meal small + p { margin-top: .28rem; }
+.home-order-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.home-order button { min-height: 44px; }
+.home-order-reward {
+  padding: .45rem .65rem;
+  background: #15373e;
+  color: #c3f8f8;
+  border-radius: .45rem;
+}
+.home-order .top-order-track { margin: 0; }
+@media (max-width: 440px) {
+  .home-order-meal { grid-template-columns: minmax(0, 1fr); }
+  .home-order-meal .deal-photo { max-width: 20rem; margin-inline: auto; }
+  .home-order-action button { width: 100%; }
+}

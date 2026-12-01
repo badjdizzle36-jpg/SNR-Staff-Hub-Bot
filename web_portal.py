@@ -52,7 +52,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=13"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=14"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -226,12 +226,93 @@ def pass_reward_line(order):
     return f'<p class="pass-order-note"><strong>Diner Pass {status}</strong> · {html.escape(reward.contents)}</p>'
 
 
+def active_order_in(rows):
+    return next((row for row in rows if row["status"] == "pending" or row["status"] in ACTIVE_ORDER_STATUSES), None)
+
+
+def quick_order_panel(rows, active, orders, service_mode, delivery_open, fee, pass_state):
+    if active:
+        order_id = int(active["id"])
+        steps, stage = order_progress(active["status"], active.get("fulfillment_type") or "delivery")
+        step_labels = "".join(
+            f'<span class="{"done" if index <= stage else ""}">{label}</span>'
+            for index, label in enumerate(steps)
+        )
+        return f'''<section class="home-order" aria-labelledby="home-order-title">
+          <h2 id="home-order-title">Track your order</h2>
+          <p>Order #{order_id} · <strong>{steps[stage]}</strong></p>
+          <div class="top-order-track" role="progressbar" aria-label="Order stage" aria-valuemin="0"
+               aria-valuemax="{len(steps) - 1}" aria-valuenow="{stage}" aria-valuetext="{steps[stage]}">
+            <span style="width:{round(stage / (len(steps) - 1) * 100)}%"></span>
+          </div>
+          <div class="top-order-steps" aria-hidden="true">{step_labels}</div>
+          <button type="button" data-tab-target="order" data-order-focus>View order details</button>
+        </section>'''
+
+    if service_mode == "closed" or fee or not orders.configured():
+        if service_mode == "closed":
+            message = "Casey’s Diner is closed. Check back when service reopens."
+        elif fee:
+            message = "Speak to diner staff about the outstanding fee on your account."
+        else:
+            message = "Contact Casey’s Diner to place an order while online ordering is being set up."
+        return f'''<section class="home-order" aria-labelledby="home-order-title">
+          <h2 id="home-order-title">Online ordering unavailable</h2><p>{message}</p>
+        </section>'''
+
+    quantities = {}
+    previous_mode = "pickup"
+    for row in rows:
+        if row["status"] != "paid":
+            continue
+        items = orders.items(row)
+        if not items or packing_list(items) or any(item["key"] not in DEALS for item in items):
+            continue
+        for item in items:
+            key = item["key"]
+            quantities[key] = quantities.get(key, 0) + int(item["quantity"])
+        if all(1 <= qty <= 10 for qty in quantities.values()) and sum(quantities.values()) <= 20:
+            previous_mode = row.get("fulfillment_type")
+            break
+        quantities.clear()
+
+    has_usual = bool(quantities)
+    button = "Reorder" if has_usual else "Start order"
+    quantities = quantities or {"single": 1}
+    first_deal = next(iter(quantities))
+    deal = DEALS[first_deal]
+    heading = "Order your usual" if has_usual else deal.name
+    names = " · ".join(f"{qty} × {DEALS[key].name}" if qty > 1 else DEALS[key].name
+                       for key, qty in quantities.items())
+    total = sum(DEALS[key].price * qty for key, qty in quantities.items())
+    mode = "delivery" if previous_mode == "delivery" and delivery_open else "pickup"
+    method = "Pickup &amp; delivery available" if delivery_open else "Click &amp; Collect available"
+    reward = diner_pass.reward_at(pass_state["stamps"]) if not pass_state["order_id"] else None
+    reward_hint = f'<p class="home-order-reward">{html.escape(reward.title)} ready to add at checkout</p>' if reward else ""
+    payload = html.escape(json.dumps(quantities, separators=(",", ":")), quote=True)
+    summary = names if has_usual else f"{deal.food} food + {deal.drinks} drink"
+    return f'''<section class="home-order" aria-labelledby="home-order-title" data-deal="{first_deal}">
+      <div class="home-order-meal">
+        <div class="deal-photo" aria-hidden="true"></div>
+        <div><h2 id="home-order-title">{heading}</h2>
+          <p>{html.escape(summary)}</p>
+          <p><strong>£{total:,}</strong> <small>food subtotal</small></p>
+        </div>
+      </div>
+      {reward_hint}
+      <div class="home-order-action"><small>{method}</small>
+        <button type="button" data-tab-target="order" data-quick-basket="{payload}" data-order-mode="{mode}">{button}</button>
+      </div>
+    </section>'''
+
+
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
-                     services: CustomerServices, form_token: str) -> str:
-    rows = orders.summary(customer["display_name"])
+                     services: CustomerServices, form_token: str, rows=None) -> str:
+    if rows is None:
+        rows = orders.summary(customer["customer_key"])
     service = orders.service_mode()
     fee = orders.outstanding_fee(customer["customer_key"])
-    active = next((row for row in rows if row["status"] in ("pending", "accepted", "on_way", "arrived", "ready_for_pickup", "processing")), None)
+    active = active_order_in(rows)
     labels = {
         "pending": "Waiting for a driver to accept",
         "accepted": "Accepted — your order is being prepared",
@@ -597,22 +678,8 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <p>Spend points on individual rewards. Points are deducted when staff approve your request.</p>
         {reward_form}
       </div></details>"""
-    latest_orders = orders.summary(customer["customer_key"], 1)
-    active_order = next((row for row in latest_orders if row["status"] in ("pending", "accepted", "on_way", "arrived", "ready_for_pickup", "processing")), None)
-    top_order = ""
-    if active_order:
-        steps, stage = order_progress(active_order["status"], active_order.get("fulfillment_type") or "delivery")
-        step_labels = "".join(f'<span class="{"done" if index <= stage else ""}">{label}</span>' for index, label in enumerate(steps))
-        top_order = f'''<aside class="top-order" aria-label="Current order progress"><button type="button" data-tab-target="order"><strong>Order #{int(active_order["id"])} · {steps[stage]}</strong><span>View order ›</span></button><div class="top-order-track" role="progressbar" aria-label="Order stage" aria-valuemin="0" aria-valuemax="{len(steps)-1}" aria-valuenow="{stage}"><span style="width:{max(4, round(stage / (len(steps)-1)*100))}%"></span></div><div class="top-order-steps">{step_labels}</div></aside>'''
-        quick_labels = {"pending": "Waiting for acceptance", "accepted": "Being prepared", "on_way": "Driver on the way",
-                        "arrived": "Driver has arrived", "ready_for_pickup": "Ready for collection",
-                        "processing": "Payment being confirmed"}
-        if active_order.get("fulfillment_type") == "instore":
-            quick_labels["pending"] = "At counter — awaiting payment"
-        order_icon = "💳" if active_order.get("fulfillment_type") == "instore" else "🛍️" if (active_order.get("fulfillment_type") or "delivery") == "pickup" else "🚗"
-        quick_order = f'''<button class="quick-order" type="button" data-tab-target="order" aria-selected="false" data-quick-order-id="{int(active_order["id"])}" data-quick-order-status="{active_order["status"]}"><span class="quick-order-icon">{order_icon}</span><span><small>LIVE ORDER #{int(active_order["id"])}</small><strong>{html.escape(quick_labels.get(active_order["status"], active_order["status"]))}</strong><small>{html.escape(active_order["deal_name"])} • £{int(active_order["price"]):,}</small></span><b>›</b></button>'''
-    else:
-        quick_order = '''<button class="quick-order" type="button" data-tab-target="order" aria-selected="false"><span class="quick-order-icon">🍔</span><span><small>NO ACTIVE ORDER</small><strong>Ready when you are</strong><small>Start a delivery or pickup order</small></span><b>›</b></button>'''
+    order_rows = orders.summary(customer["customer_key"])
+    active_order = active_order_in(order_rows)
     action_rows = services.customer_actions(customer["customer_key"], 4)
     action_history = "".join(
         f'<div class="action-status"><span>{html.escape(ACTION_LABELS.get(row["action_type"], row["action_type"]))}'
@@ -649,6 +716,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     groups = groups or []
     invite_count = sum(group["my_state"] == "invited" for group in groups)
     delivery_open = bool(drivers and service["mode"] not in ("closed", "pickup_only", "delivery_paused"))
+    quick_order = quick_order_panel(order_rows, active_order, orders, service["mode"], delivery_open, fee, pass_state)
     group_html = render_groups(groups, customer["customer_key"], group_token, delivery_open, membership["delivery_fee"])
     account_tabs = (
         ("home", "⌂", "Home"),
@@ -664,11 +732,11 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         f'data-tab-target="{key}"><span class="tab-icon" aria-hidden="true">{icon}</span>{label}</button>'
         for key, icon, label in account_tabs
     )
-    return page(f'{customer["display_name"]} • Casey’s Diner', f'''<section class="card quick-hub" id="customer-app"{sync_data}>{top_order}{review_popup}<div id="service-toast" role="status"></div>
+    return page(f'{customer["display_name"]} • Casey’s Diner', f'''<section class="card quick-hub" id="customer-app"{sync_data}>{review_popup}<div id="service-toast" role="status"></div>
       <header class="quick-app-head"><div class="quick-brand"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"></div><span class="quick-service {service_class}">● {service_text}</span></header>
       <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Diner Account</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
-      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{recovery}
+      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{recovery}{quick_order}
         <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
           <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
@@ -679,15 +747,14 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <button class="friends-shortcut" type="button" data-tab-target="order" data-group-focus>
           <strong>Order With Friends</strong><span id="friends-invite-count" aria-live="polite">{"Invites waiting · " + str(invite_count) if invite_count else ""}</span>
         </button>
-        <div class="member-actions"><button type="button" data-tab-target="order" data-order-mode="pickup"><span>🛍️ Click &amp; Collect</span><small>Order ahead and collect</small></button><button type="button" data-tab-target="order" data-order-mode="delivery" {'disabled aria-disabled="true"' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else ''}><span>🛵 Delivery</span><small>{'Currently unavailable' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else 'Casey’s Diner to your door'}</small></button></div>
         <div class="quick-actions"><button type="button" class="quick-action" data-tab-target="order" data-order-history>My orders</button><button type="button" class="quick-action" data-tab-target="visits">My visits</button></div>
-        <div class="order-sync-anchor" hidden>{quick_order}</div>{help_centre}
+        {help_centre}
       </div>
       <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order"><details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
         <summary>Order With Friends</summary>
         <p>Invite Casey’s accounts and place one order for the table.</p>
         <div id="friends-content">{group_html}</div>
-      </details>{delivery_section(customer, orders, shifts, services, order_token)}</div>
+      </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows)}</div>
       <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{raffle_section(customer, raffles, raffle_token)}</div>
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">
         <section class="rewards-hub" aria-labelledby="rewards-title">
@@ -880,10 +947,24 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
 const q=[...document.querySelectorAll(".deal-qty")],o=document.getElementById("delivery-subtotal"),z=document.getElementById("delivery-total"),f=document.querySelector(".delivery-form"),mode=document.getElementById("fulfillment-type"),loc=document.getElementById("delivery-location"),feeLabel=document.getElementById("order-fee-label"),fee=parseInt(f?.dataset.deliveryFee||"0",10);
 const currentFee=()=>mode?.value!=="delivery"?0:fee;const total=()=>{let t=0;q.forEach(x=>t+=(parseInt(x.value||"0",10)||0)*parseInt(x.dataset.price,10));if(o)o.textContent="\\u00a3"+t.toLocaleString("en-GB");if(z)z.textContent="\\u00a3"+(t+currentFee()).toLocaleString("en-GB")};const syncMode=()=>{const pickup=mode?.value!=="delivery";if(loc){loc.hidden=pickup;loc.required=!pickup}if(feeLabel)feeLabel.textContent=pickup?(mode?.value==="instore"?"In-store charge: FREE":"Pickup charge: FREE"):"Membership delivery: \\u00a3"+fee.toLocaleString("en-GB");total()};q.forEach(x=>x.addEventListener("input",total));mode?.addEventListener("change",syncMode);syncMode();
 document.querySelectorAll(".reorder-button").forEach(b=>b.addEventListener("click",()=>{try{const wanted=JSON.parse(b.dataset.reorder||"{}");q.forEach(x=>x.value=String(wanted[x.name.replace("qty_","")]||0));if(mode){const option=[...mode.options].find(x=>x.value===b.dataset.mode&&!x.disabled);mode.value=option?option.value:"pickup"}syncMode();const m=document.getElementById("reorder-message");if(m){m.textContent="Your previous basket is ready below. Check the amounts and press Place Order when ready.";m.classList.add("show")}f?.scrollIntoView({behavior:"smooth",block:"start"})}catch(e){}}));
+f?.addEventListener("quick-basket", (event) => {
+    const wanted = JSON.parse(event.detail.quickBasket);
+    const hasBasket = q.some(input => Number(input.value) > 0);
+    if (!hasBasket) {
+        q.forEach(input => { input.value = String(wanted[input.name.slice(4)] || 0); });
+        const option = [...mode.options].find(item => item.value === event.detail.orderMode && !item.disabled);
+        if (option) mode.value = option.value;
+        mode.dispatchEvent(new Event("change"));
+    }
+    const message = document.getElementById("reorder-message");
+    message.textContent = hasBasket ? "Your existing basket is ready to review." : "Review your basket before placing your order.";
+    message.classList.add("show");
+    message.scrollIntoView({block:"start"});
+});
 const send=f?.querySelector('button[type="submit"]');const label=()=>{if(send)send.textContent=mode?.value==="instore"?"Send to Counter - Pay In Store":"Place Order"};mode?.addEventListener("change",label);label();
 const tracker=document.querySelector("[data-order-id]");if(!tracker)return;let current=tracker.dataset.orderStatus;
 const messages={accepted:"Your order has been accepted!",on_way:"Your driver is on the way!",arrived:"Your Casey\\u2019s Diner driver has arrived and is waiting outside!",ready_for_pickup:"Your order is ready for collection at Casey\\u2019s Diner!",paid:"Your order is complete. Check your loyalty balance for points earned.",cancelled:"Your order was cancelled.",wasted_journey:"A \\u00a3500 Wasted Journey fee has been added to your account. Please contact diner staff."};
-setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();const eta=document.getElementById("live-estimate");if(eta&&d.eta_text)eta.innerHTML="<strong>Live estimate: "+d.eta_text+"</strong>";if(d.id==tracker.dataset.orderId&&d.status!==current){current=d.status;const toast=document.getElementById("status-toast");let message=messages[d.status]||"Your order status has changed.";if(d.driver&&!["cancelled","wasted_journey"].includes(d.status))message+=(d.fulfillment_type!=="delivery"?" Handling staff: ":" Driver: ")+d.driver;if(toast){toast.textContent=message;toast.classList.add("show")}document.title="DINER UPDATE: "+message;if(navigator.vibrate)navigator.vibrate([200,100,200]);if(d.status==="paid"){location.href="/account#order"}else{setTimeout(()=>location.reload(),1800)}}}catch(e){}},2000);
+setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();const eta=document.getElementById("live-estimate");if(eta&&d.eta_text)eta.innerHTML="<strong>Live estimate: "+d.eta_text+"</strong>";if(d.id==tracker.dataset.orderId&&d.status!==current){current=d.status;const toast=document.getElementById("status-toast");let message=messages[d.status]||"Your order status has changed.";if(d.driver&&!["cancelled","wasted_journey"].includes(d.status))message+=(d.fulfillment_type!=="delivery"?" Handling staff: ":" Driver: ")+d.driver;if(toast){toast.textContent=message;toast.classList.add("show")}document.title="DINER UPDATE: "+message;if(navigator.vibrate)navigator.vibrate([200,100,200]);setTimeout(()=>location.reload(),1800)}}catch(e){}},2000);
 });'''
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -927,10 +1008,11 @@ const navigate = (name) => {
 };
 app.querySelectorAll("[data-tab-target]").forEach(control => control.addEventListener("click", () => {
     navigate(control.dataset.tabTarget);
-    const mode = document.getElementById("fulfillment-type");
-    if (mode && Array.from(mode.options).some(option => option.value === control.dataset.orderMode && !option.disabled)) {
-        mode.value = control.dataset.orderMode;
-        mode.dispatchEvent(new Event("change"));
+    if (control.hasAttribute("data-quick-basket")) {
+        app.querySelector(".delivery-form")?.dispatchEvent(new CustomEvent("quick-basket", {detail: control.dataset}));
+    }
+    if (control.hasAttribute("data-order-focus")) {
+        document.querySelector(".delivery .order-status")?.scrollIntoView({block:"start"});
     }
     if (control.hasAttribute("data-group-focus")) {
         const group = document.getElementById("friends-panel");
@@ -1120,7 +1202,6 @@ document.getElementById("rating-later")?.addEventListener("click",()=>document.g
 const reason=document.getElementById("low-rating-reason"),reasonSelect=reason?.querySelector("select");document.querySelectorAll('input[name="rating"]').forEach(x=>x.addEventListener("change",()=>{const low=parseInt(x.value,10)<=2;reason?.classList.toggle("show",low);if(reasonSelect)reasonSelect.required=low}));
 const banner=document.getElementById("customer-announcement"),bannerLabel=document.getElementById("announcement-label"),bannerMessage=document.getElementById("announcement-message"),bannerLabels={info:"Diner Update",promo:"Special Offer",urgent:"Important Notice"};
 const refreshBanner=async()=>{try{const r=await fetch("/announcement-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(!banner)return;banner.hidden=!d.active;if(d.active){const style=bannerLabels[d.style]?d.style:"info";banner.className="customer-banner banner-"+style;if(bannerLabel)bannerLabel.textContent=bannerLabels[style];if(bannerMessage)bannerMessage.textContent=d.message||""}}catch(e){}};setInterval(refreshBanner,5000);
-const quickOrder=document.querySelector("[data-quick-order-id]");if(quickOrder)setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(String(d.id)!==quickOrder.dataset.quickOrderId||d.status!==quickOrder.dataset.quickOrderStatus){const bar=document.querySelector(".top-order");if(bar&&d.status==="paid"&&String(d.id)===quickOrder.dataset.quickOrderId){bar.querySelector("strong").textContent="Order #"+d.id+" - Complete";const track=bar.querySelector("[role=progressbar]");track.setAttribute("aria-valuenow",track.getAttribute("aria-valuemax"));track.firstElementChild.style.width="100%";bar.querySelectorAll(".top-order-steps span").forEach(s=>s.classList.add("done"));setTimeout(()=>location.reload(),1500)}else location.reload()}}catch(e){}},3000);
 document.querySelectorAll(".live-action-form").forEach(form=>form.addEventListener("submit",()=>{const button=form.querySelector('button[type="submit"]');if(button){button.disabled=true;button.textContent="Sending to staff..."}}));
 setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await fetch("/service-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json(),toast=document.getElementById("service-toast");const actionChanged=d.action_id&&String(d.action_id)===app.dataset.actionId&&d.action_status!==app.dataset.actionStatus;const rewardChanged=d.reward_id&&String(d.reward_id)===app.dataset.rewardId&&d.reward_status!==app.dataset.rewardStatus;if(actionChanged||rewardChanged){if(toast){toast.textContent=actionChanged?(d.action_message||"diner staff updated your request."):(d.reward_message||"Your reward request was updated.");toast.classList.add("show")}if(navigator.vibrate)navigator.vibrate([150,80,150]);setTimeout(()=>location.reload(),2200)}}catch(e){}},3000);
 });'''
@@ -1191,8 +1272,8 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 if not owner:
                     self.send_json(401, {"error": "login_required"})
                     return
-                rows = orders.summary(owner, 1)
-                row = rows[0] if rows else None
+                rows = orders.summary(owner)
+                row = active_order_in(rows) or (rows[0] if rows else None)
                 estimate = orders.order_estimate(row["id"]) if row else {"queue_position": 0, "eta_text": ""}
                 self.send_json(200, ({"id": str(row["id"]), "status": row["status"],
                                       "driver": row.get("assigned_driver_name") or "",
@@ -1374,10 +1455,8 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     fee_label = "Pickup charge" if pickup else f'{html.escape(result.get("membership_level") or "Regular")} delivery'
                     place = ("Collection: <strong>Casey’s Diner</strong>" if pickup else
                              f'Delivery location: <strong>{html.escape(result["postal"])}</strong>')
-                    updates = ("Accepted, Ready for Collection and completion" if pickup else
-                               "Accepted, Driver On The Way, Driver Arrived and completion")
                     icon_title = "🛍️ Pickup order sent" if pickup else "🚗 Delivery order sent"
-                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Keep this page open for {updates} updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
+                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Choose Track my order for live updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
                 elif path == "/review":
                     owner = self.owner()
                     if not owner:
