@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import diner_pass
+from kitchen_rush import KitchenRush, FOOD, TARGET
 from group_orders import GroupOrders, packing_list
 from group_portal import render_groups
 
@@ -51,7 +52,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=11"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=12"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -497,6 +498,43 @@ def leaderboard_section(board: dict) -> str:
     return f'''<section class="monthly-leaderboard"><header><span><small>MONTHLY CUSTOMER CHASE</small><strong>🏆 Diner Champions</strong></span><b>{int(board['days_left'])} days left</b></header><div class="leader-prize"><strong>🎁 Monthly Giveaway</strong><span>The #1 spender at month end becomes Diner Champion and wins the monthly giveaway.</span></div><ol>{rows}</ol><p class="leader-own">{chase}</p><small class="leader-rules">Confirmed purchases only • cancelled and voided sales do not count • resets every calendar month</small></section>'''
 
 
+def arcade_panel():
+    foods = ''.join(
+        f'<button type="button" class="rush-food" data-rush-food="{key}" data-label="{label}">'
+        f'<span class="rush-food-art" aria-hidden="true"><span class="pass-photo" data-food="{key}"></span></span>'
+        f'<strong>{label}</strong><span class="rush-quantity" aria-hidden="true"></span></button>'
+        for key, label in FOOD.items()
+    )
+    return f'''<section id="kitchen-rush" class="rush-panel" aria-labelledby="rush-title">
+      <div class="rush-title"><h2 id="rush-title">Kitchen Rush</h2>
+        <p>Build each ticket and tap Serve before the 45-second timer runs out.</p></div>
+      <div id="rush-order" class="rush-order" hidden>
+        <span id="rush-order-label" role="status"></span>
+        <button type="button" class="secondary" data-tab-target="order">View order</button>
+      </div>
+      <div class="rush-stats">
+        <div><span>Score</span><strong id="rush-score">0</strong></div>
+        <div><span>Personal best</span><strong id="rush-best">0</strong></div>
+        <div><span>Streak</span><strong id="rush-streak">0</strong></div>
+      </div>
+      <p id="rush-message" class="rush-message" role="status"></p>
+      <button type="button" id="rush-start">Start Daily Rush</button>
+      <div id="rush-board" hidden>
+        <div class="rush-timer"><strong id="rush-clock">45s</strong><progress id="rush-time" max="45" value="45" aria-label="Time remaining"></progress></div>
+        <div class="rush-ticket"><span>Current ticket</span><strong id="rush-ticket" aria-live="polite"></strong></div>
+        <div class="rush-foods">{foods}</div>
+        <p id="rush-selection" aria-live="polite">Nothing on the tray yet</p>
+        <div class="rush-actions"><button type="button" id="rush-clear" class="secondary">Clear tray</button>
+          <button type="button" id="rush-serve" disabled>Serve</button></div>
+      </div>
+      <p id="rush-reward">Score {TARGET} in your first round today to earn one loyalty point.</p>
+      <section class="rush-leaderboard" aria-labelledby="rush-leader-title">
+        <h3 id="rush-leader-title">Today’s top five</h3><ol id="rush-leaders"></ol>
+        <p id="rush-empty">No scores yet today.</p>
+      </section>
+    </section>'''
+
+
 def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shifts: StaffShifts,
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
@@ -615,6 +653,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         ("rewards", "★", "Loyalty"),
         ("pass", "✦", "Pass"),
         ("raffle", "◇", "Raffle"),
+        ("arcade", "▶", "Arcade"),
         ("visits", "⋯", "More"),
     )
     tabs = "".join(
@@ -653,6 +692,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{raffle_section(customer, raffles, raffle_token)}</div>
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">{loyalty}</div>
       <div class="app-view" data-app-view="pass" id="panel-pass" role="tabpanel" aria-labelledby="tab-pass">{pass_panel(pass_state)}</div>
+      <div class="app-view" data-app-view="arcade" id="panel-arcade" role="tabpanel" aria-labelledby="tab-arcade">{arcade_panel()}</div>
       <div class="app-view" data-app-view="visits" id="panel-visits" role="tabpanel" aria-labelledby="tab-visits">
         {membership_overview(customer, points)}
         {membership_gallery(membership["name"])}
@@ -671,6 +711,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         {tabs}
       </nav>
       <script src="/portal.js" defer></script>
+      <script src="/kitchen-rush.js" defer></script>
     </section>''')
 
 
@@ -698,6 +739,8 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
     # Refund reservations from the retired physical card-pack program.
     claims.retire_pending()
     friend_orders = GroupOrders(orders)
+    kitchen = KitchenRush(db)
+    rush_limit = Limiter(125)
     friend_lookup_limit = Limiter(60)
     form_secret = secrets.token_bytes(32)
 
@@ -793,10 +836,42 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 friend_orders.view(owner), make_form_token(owner)
             ))
 
+        def kitchen_rush(self, method):
+            owner = self.owner()
+            if not owner:
+                self.send_json(401, {"error": "Sign in to play Kitchen Rush."})
+                return
+            if not rush_limit.allowed(owner):
+                self.send_json(429, {"error": "Too many requests. Wait a moment and try again."})
+                return
+            try:
+                data = self.read_form() if method == "POST" else {}
+                action = data.get("action", "") if method == "POST" else "state"
+                if action not in ("state", "start", "serve"):
+                    raise ValueError("Unknown Kitchen Rush action.")
+                if method == "POST" and not valid_form_token(owner, data.get("token", "")):
+                    self.send_json(403, {"error": "Reopen Arcade before starting a round."})
+                    return
+                state = kitchen.play(owner, action, data)
+                state["token"] = make_form_token(owner)
+                self.send_json(200, state)
+            except (ValueError, UnicodeError) as exc:
+                self.send_json(400, {"error": str(exc)})
+
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             path = parsed.path
-            if path == "/delivery.js":
+            if path == "/kitchen-rush":
+                self.kitchen_rush("GET")
+            elif path == "/kitchen-rush.js":
+                data = Path(__file__).with_name("kitchen-rush.js").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+            elif path == "/delivery.js":
                 data = b'''document.addEventListener("DOMContentLoaded",()=>{
 const q=[...document.querySelectorAll(".deal-qty")],o=document.getElementById("delivery-subtotal"),z=document.getElementById("delivery-total"),f=document.querySelector(".delivery-form"),mode=document.getElementById("fulfillment-type"),loc=document.getElementById("delivery-location"),feeLabel=document.getElementById("order-fee-label"),fee=parseInt(f?.dataset.deliveryFee||"0",10);
 const currentFee=()=>mode?.value!=="delivery"?0:fee;const total=()=>{let t=0;q.forEach(x=>t+=(parseInt(x.value||"0",10)||0)*parseInt(x.dataset.price,10));if(o)o.textContent="\\u00a3"+t.toLocaleString("en-GB");if(z)z.textContent="\\u00a3"+(t+currentFee()).toLocaleString("en-GB")};const syncMode=()=>{const pickup=mode?.value!=="delivery";if(loc){loc.hidden=pickup;loc.required=!pickup}if(feeLabel)feeLabel.textContent=pickup?(mode?.value==="instore"?"In-store charge: FREE":"Pickup charge: FREE"):"Membership delivery: \\u00a3"+fee.toLocaleString("en-GB");total()};q.forEach(x=>x.addEventListener("input",total));mode?.addEventListener("change",syncMode);syncMode();
@@ -804,7 +879,7 @@ document.querySelectorAll(".reorder-button").forEach(b=>b.addEventListener("clic
 const send=f?.querySelector('button[type="submit"]');const label=()=>{if(send)send.textContent=mode?.value==="instore"?"Send to Counter - Pay In Store":"Place Order"};mode?.addEventListener("change",label);label();
 const tracker=document.querySelector("[data-order-id]");if(!tracker)return;let current=tracker.dataset.orderStatus;
 const messages={accepted:"Your order has been accepted!",on_way:"Your driver is on the way!",arrived:"Your Casey\\u2019s Diner driver has arrived and is waiting outside!",ready_for_pickup:"Your order is ready for collection at Casey\\u2019s Diner!",paid:"Your order is complete. Check your loyalty balance for points earned.",cancelled:"Your order was cancelled.",wasted_journey:"A \\u00a3500 Wasted Journey fee has been added to your account. Please contact diner staff."};
-setInterval(async()=>{try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();const eta=document.getElementById("live-estimate");if(eta&&d.eta_text)eta.innerHTML="<strong>Live estimate: "+d.eta_text+"</strong>";if(d.id==tracker.dataset.orderId&&d.status!==current){current=d.status;const toast=document.getElementById("status-toast");let message=messages[d.status]||"Your order status has changed.";if(d.driver&&!["cancelled","wasted_journey"].includes(d.status))message+=(d.fulfillment_type!=="delivery"?" Handling staff: ":" Driver: ")+d.driver;if(toast){toast.textContent=message;toast.classList.add("show")}document.title="DINER UPDATE: "+message;if(navigator.vibrate)navigator.vibrate([200,100,200]);if(d.status==="paid"){location.href="/account#order"}else{setTimeout(()=>location.reload(),1800)}}}catch(e){}},2000);
+setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();const eta=document.getElementById("live-estimate");if(eta&&d.eta_text)eta.innerHTML="<strong>Live estimate: "+d.eta_text+"</strong>";if(d.id==tracker.dataset.orderId&&d.status!==current){current=d.status;const toast=document.getElementById("status-toast");let message=messages[d.status]||"Your order status has changed.";if(d.driver&&!["cancelled","wasted_journey"].includes(d.status))message+=(d.fulfillment_type!=="delivery"?" Handling staff: ":" Driver: ")+d.driver;if(toast){toast.textContent=message;toast.classList.add("show")}document.title="DINER UPDATE: "+message;if(navigator.vibrate)navigator.vibrate([200,100,200]);if(d.status==="paid"){location.href="/account#order"}else{setTimeout(()=>location.reload(),1800)}}}catch(e){}},2000);
 });'''
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -1033,9 +1108,9 @@ document.getElementById("rating-later")?.addEventListener("click",()=>document.g
 const reason=document.getElementById("low-rating-reason"),reasonSelect=reason?.querySelector("select");document.querySelectorAll('input[name="rating"]').forEach(x=>x.addEventListener("change",()=>{const low=parseInt(x.value,10)<=2;reason?.classList.toggle("show",low);if(reasonSelect)reasonSelect.required=low}));
 const banner=document.getElementById("customer-announcement"),bannerLabel=document.getElementById("announcement-label"),bannerMessage=document.getElementById("announcement-message"),bannerLabels={info:"Diner Update",promo:"Special Offer",urgent:"Important Notice"};
 const refreshBanner=async()=>{try{const r=await fetch("/announcement-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(!banner)return;banner.hidden=!d.active;if(d.active){const style=bannerLabels[d.style]?d.style:"info";banner.className="customer-banner banner-"+style;if(bannerLabel)bannerLabel.textContent=bannerLabels[style];if(bannerMessage)bannerMessage.textContent=d.message||""}}catch(e){}};setInterval(refreshBanner,5000);
-const quickOrder=document.querySelector("[data-quick-order-id]");if(quickOrder)setInterval(async()=>{try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(String(d.id)!==quickOrder.dataset.quickOrderId||d.status!==quickOrder.dataset.quickOrderStatus){const bar=document.querySelector(".top-order");if(bar&&d.status==="paid"&&String(d.id)===quickOrder.dataset.quickOrderId){bar.querySelector("strong").textContent="Order #"+d.id+" - Complete";const track=bar.querySelector("[role=progressbar]");track.setAttribute("aria-valuenow",track.getAttribute("aria-valuemax"));track.firstElementChild.style.width="100%";bar.querySelectorAll(".top-order-steps span").forEach(s=>s.classList.add("done"));setTimeout(()=>location.reload(),1500)}else location.reload()}}catch(e){}},3000);
+const quickOrder=document.querySelector("[data-quick-order-id]");if(quickOrder)setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(String(d.id)!==quickOrder.dataset.quickOrderId||d.status!==quickOrder.dataset.quickOrderStatus){const bar=document.querySelector(".top-order");if(bar&&d.status==="paid"&&String(d.id)===quickOrder.dataset.quickOrderId){bar.querySelector("strong").textContent="Order #"+d.id+" - Complete";const track=bar.querySelector("[role=progressbar]");track.setAttribute("aria-valuenow",track.getAttribute("aria-valuemax"));track.firstElementChild.style.width="100%";bar.querySelectorAll(".top-order-steps span").forEach(s=>s.classList.add("done"));setTimeout(()=>location.reload(),1500)}else location.reload()}}catch(e){}},3000);
 document.querySelectorAll(".live-action-form").forEach(form=>form.addEventListener("submit",()=>{const button=form.querySelector('button[type="submit"]');if(button){button.disabled=true;button.textContent="Sending to staff..."}}));
-setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json(),toast=document.getElementById("service-toast");const actionChanged=d.action_id&&String(d.action_id)===app.dataset.actionId&&d.action_status!==app.dataset.actionStatus;const rewardChanged=d.reward_id&&String(d.reward_id)===app.dataset.rewardId&&d.reward_status!==app.dataset.rewardStatus;if(actionChanged||rewardChanged){if(toast){toast.textContent=actionChanged?(d.action_message||"diner staff updated your request."):(d.reward_message||"Your reward request was updated.");toast.classList.add("show")}if(navigator.vibrate)navigator.vibrate([150,80,150]);setTimeout(()=>location.reload(),2200)}}catch(e){}},3000);
+setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await fetch("/service-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json(),toast=document.getElementById("service-toast");const actionChanged=d.action_id&&String(d.action_id)===app.dataset.actionId&&d.action_status!==app.dataset.actionStatus;const rewardChanged=d.reward_id&&String(d.reward_id)===app.dataset.rewardId&&d.reward_status!==app.dataset.rewardStatus;if(actionChanged||rewardChanged){if(toast){toast.textContent=actionChanged?(d.action_message||"diner staff updated your request."):(d.reward_message||"Your reward request was updated.");toast.classList.add("show")}if(navigator.vibrate)navigator.vibrate([150,80,150]);setTimeout(()=>location.reload(),2200)}}catch(e){}},3000);
 });'''
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -1179,6 +1254,12 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                 self.send_html(404, login_page("Page not found."))
 
         def do_POST(self) -> None:  # noqa: N802
+            if urlparse(self.path).path == "/kitchen-rush":
+                if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+                    self.send_json(403, {"error": "Open Kitchen Rush from Casey’s Diner."})
+                    return
+                self.kitchen_rush("POST")
+                return
             if not limiter.allowed(self.address()):
                 self.send_html(429, page("Please wait", '<section class="card"><h1>Please wait one minute and try again.</h1></section>'))
                 return
@@ -1284,7 +1365,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     updates = ("Accepted, Ready for Collection and completion" if pickup else
                                "Accepted, Driver On The Way, Driver Arrived and completion")
                     icon_title = "🛍️ Pickup order sent" if pickup else "🚗 Delivery order sent"
-                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Keep this page open for {updates} updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><a class="back" href="/account#order">Track my order</a></section>'''))
+                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Keep this page open for {updates} updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
                 elif path == "/review":
                     owner = self.owner()
                     if not owner:

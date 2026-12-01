@@ -528,3 +528,48 @@ button, .back, .diner-auth form[action="/login"] button {
 .friend-options [aria-selected="true"] { color: #b9f5ff; background: #284356; }
 .friend-search-status:empty { display: none; }
 .friend-search-status { color: #c4d5e3; }
+
+.app-tabs { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+@media (max-width: 390px) {
+  .app-tab { font-size: .64rem; }
+}
+.rush-panel {
+  padding: clamp(.7rem, 3vw, 1.2rem);
+  border: 1px solid #62cddd;
+  border-radius: 1rem;
+  background: radial-gradient(ellipse at 100% 0, #4b243f, transparent 62%), #182632;
+}
+.rush-title h2 { font-size: clamp(1.8rem, 6vw, 2.6rem); color: #ffddb0; margin: 0; }
+.rush-title p { margin: .45rem 0 .9rem; color: #d8e6ef; }
+.rush-order, .rush-timer, .rush-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+}
+.rush-order { border: 1px solid #6697ac; border-radius: .6rem; padding: .45rem .6rem; margin-bottom: .6rem; }
+.rush-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.rush-stats > div { background: #121e2a; border: 1px solid #52687b; border-radius: .6rem; padding: .55rem; }
+.rush-stats span, .rush-ticket span { display: block; color: #c6d8e5; font-size: .8rem; }
+.rush-stats strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.rush-timer { margin: .6rem 0; }
+.rush-timer progress { flex: 1; height: .65rem; accent-color: #fd7588; }
+.rush-ticket { padding: .6rem .75rem; background: #f8e6c5; color: #2c1e22; border-radius: .45rem; }
+.rush-ticket span { color: #5b4245; }
+.rush-foods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: .65rem 0; }
+.rush-food {
+  position: relative; display: grid; justify-items: center; gap: .3rem;
+  align-content: center; min-width: 0; padding: .35rem; background: #133643;
+  border: 1px solid #51acbf; color: #eff9fd; white-space: normal;
+}
+.rush-food-art { width: 100%; height: 5.45rem; display: grid; place-items: center; }
+.rush-food .pass-photo { filter: none; }
+.rush-food strong { text-align: center; font-size: .82rem; }
+.rush-quantity { position: absolute; right: .25rem; top: .25rem; color: #12212d; background: #f8dcab; border-radius: 1rem; padding: 0 .35rem; }
+.rush-quantity:empty, .rush-message:empty { display: none; }
+#rush-selection { color: #d4e5eb; margin: .4rem 0; }
+#rush-reward { margin: .85rem 0; }
+.rush-leaderboard { border-top: 1px solid #557184; padding-top: .65rem; }
+.rush-leaderboard ol { padding-left: 1.5rem; }
+.rush-leaderboard li { padding: .25rem; }
+.rush-leaderboard li strong { float: right; }
+@media (max-width: 520px) {
+  .rush-foods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
