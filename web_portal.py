@@ -47,7 +47,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png"><link rel="apple-touch-icon" href="/diner-icon.png"><link rel="stylesheet" href="/diner.css?v=3"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png"><link rel="apple-touch-icon" href="/diner-icon.png"><link rel="stylesheet" href="/diner.css?v=4"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -58,7 +58,7 @@ def menu_page() -> str:
         for deal in DEALS.values()
     )
     return page("Meal deals", f'''<section class="card diner-menu">
-      <a class="menu-art" href="/caseys-menu.jpg" aria-label="View the full Casey’s Diner poster"></a>
+      <a class="menu-art" href="/caseys-menu.jpg" aria-label="View the full Casey’s Diner poster"><img src="/caseys-menu.jpg" alt="" width="1122" height="1402"></a>
       <h1>Meal deals</h1>{deals}<a class="back" href="/login">Log in to order</a>
     </section>''')
 
@@ -969,7 +969,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     if not valid_form_token(owner, key):
                         raise ValueError("This reward request has expired. Refresh your account and try again.")
                     result = services.request_reward(owner, data.get("reward_code", ""), key)
-                    self.send_html(200, page("Reward requested", f'''<section class="card"><div class="label">Reward Request #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><div class="notice">Staff have been notified. Your points are only deducted when they approve the reward.</div><a class="back" href="/account#rewards">Back to rewards</a></section>'''))
+                    self.send_html(200, page("Reward requested", f'''<section class="card"><div class="label">Reward Request #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><div class="notice">Your request is saved for staff review. Your points are only deducted when staff approve the reward.</div><a class="back" href="/account#rewards">Back to rewards</a></section>'''))
                 else:
                     self.send_html(404, login_page("Page not found."))
             except (ValueError, UnicodeError, KeyError) as exc:

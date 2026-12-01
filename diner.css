@@ -217,11 +217,11 @@ button, .back, .diner-auth form[action="/login"] button {
 .raffle-number.taken { background: #111924; }
 .store-card { background: linear-gradient(145deg, #183949, #192536 55%, #40243d); box-shadow: 0 4px #268fa7, 0 0 22px #32cbfc35; }
 .menu-art {
-  display: block; aspect-ratio: 2.46; margin: 0 0 1.25rem;
+  display: block; width: min(100%, 24rem); margin: 0 auto 1.25rem; overflow: hidden;
   border: 2px solid var(--teal); border-radius: .85rem;
-  background: #11151d url("/caseys-menu.jpg") center top / 100% auto no-repeat;
   box-shadow: 0 0 15px #31ccfa4a;
 }
+.menu-art img { display: block; width: 100%; height: auto; }
 .menu-deal {
   display: flex; justify-content: space-between; align-items: center; gap: .7rem;
   background: #101721; border: 1px solid #526777; border-left: 3px solid var(--teal);

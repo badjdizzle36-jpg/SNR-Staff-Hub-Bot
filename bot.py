@@ -166,6 +166,60 @@ async def routed_alert_channel(row, alert_type):
     return channel
 
 
+def can_post_reward(channel, guild_id):
+    if not isinstance(channel, discord.TextChannel) or str(channel.guild.id) != guild_id:
+        return False
+    member = channel.guild.me
+    if member is None or channel.permissions_for(channel.guild.default_role).view_channel:
+        return False
+    permissions = channel.permissions_for(member)
+    return permissions.view_channel and permissions.send_messages and permissions.embed_links
+
+
+async def reward_alert_channels(row):
+    """Prefer the configured route, then the guild's private reward channel."""
+    guild_id = str(row["guild_id"])
+    configured = alert_channels.channel_id("reward_requests", guild_id)
+    guild = bot.get_guild(int(guild_id))
+    named = []
+    if guild:
+        named = [
+            channel for channel in guild.text_channels
+            if channel.name.strip(" -_🎁️").casefold() in {
+                "reward-requests", "caseys-reward-requests", "snr-reward-requests"
+            } and can_post_reward(channel, guild_id)
+        ]
+    automatic = str(named[0].id) if len(named) == 1 else None
+    for channel_id in dict.fromkeys((configured, automatic, row["channel_id"])):
+        if not channel_id:
+            continue
+        try:
+            channel = bot.get_channel(int(channel_id)) or await bot.fetch_channel(int(channel_id))
+        except (discord.Forbidden, discord.NotFound):
+            logging.warning("Cannot access Discord reward channel %s", channel_id)
+            continue
+        if can_post_reward(channel, guild_id):
+            yield channel
+
+
+async def send_reward_alert(row):
+    async for channel in reward_alert_channels(row):
+        mention, allowed = staff_ping(channel)
+        if not mention:
+            mention, allowed = management_ping(channel)
+        try:
+            message = await channel.send(
+                content=mention, embed=custom_reward_embed(row),
+                view=CustomRewardRequestView(row["id"]), allowed_mentions=allowed,
+            )
+        except (discord.Forbidden, discord.NotFound):
+            logging.warning("Cannot send reward request %s to channel %s", row["id"], channel.id)
+            continue
+        services.reward_notified(row["id"], message.id)
+        return
+    logging.warning("No usable private Discord channel for reward request %s", row["id"])
+
+
 def channel_setup_text(guild_id):
     lines = []
     for row in alert_channels.status(guild_id):
@@ -1513,7 +1567,7 @@ def custom_reward_embed(row):
         voucher = next((item for item in services.vouchers(row["customer_key"]) if item["id"] == row["voucher_id"]), None)
         if voucher:
             embed.add_field(name="Customer Voucher", value=f"`{voucher['voucher_code']}`", inline=False)
-    embed.set_footer(text="Stickers are deducted only when staff approve the reward")
+    embed.set_footer(text="Points are deducted only when staff approve the reward")
     return embed
 
 
@@ -3157,16 +3211,7 @@ async def notify_customer_services():
             logging.exception('Customer Live Action alert failed; will retry: %s', row['id'])
     for row in services.pending_rewards(unsent=True, limit=20):
         try:
-            channel = await routed_alert_channel(row, "reward_requests")
-            if not channel:
-                continue
-            if channel.permissions_for(channel.guild.default_role).view_channel:
-                logging.warning('Reward channel is public; waiting for a private channel: %s', row['id'])
-                continue
-            mention, allowed = staff_ping(channel)
-            message = await channel.send(content=mention, embed=custom_reward_embed(row),
-                                         view=CustomRewardRequestView(row['id']), allowed_mentions=allowed)
-            services.reward_notified(row['id'], message.id)
+            await send_reward_alert(row)
         except Exception:
             logging.exception('Custom reward alert failed; will retry: %s', row['id'])
 
