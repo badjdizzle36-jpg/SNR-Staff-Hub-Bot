@@ -6,7 +6,7 @@ from snr_core import utc_now
 
 CHANNEL_TYPES = {
     "announcements": "Owner Announcements",
-    "new_accounts": "New SNR Accounts",
+    "new_accounts": "New Diner Accounts",
     "active_orders": "Active Deliveries",
     "completed_orders": "Completed Deliveries",
     "city_run_claims": "City Run Reward Claims",
@@ -31,7 +31,7 @@ class AlertChannels:
     def _validate(alert_type):
         key = str(alert_type or "").strip().lower()
         if key not in CHANNEL_TYPES:
-            raise ValueError("Choose a valid SNR alert type.")
+            raise ValueError("Choose a valid Casey’s Diner alert type.")
         return key
 
     def configure(self, alert_type, channel_id, guild_id, staff_id, staff_name):

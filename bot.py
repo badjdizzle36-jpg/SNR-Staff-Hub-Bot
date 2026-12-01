@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import logging
+import hashlib
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlencode
@@ -39,6 +40,8 @@ STAFF_ROLE_NAME = os.getenv("STAFF_ROLE_NAME", "SNR Staff")
 MANAGER_ROLE_NAME = os.getenv("MANAGER_ROLE_NAME", "SNR Management")
 OWNER_ROLE_NAME = os.getenv("OWNER_ROLE_NAME", "SNR Owner")
 WEBSITE_URL = os.getenv("WEBSITE_URL", "https://worker-production-2c48.up.railway.app").rstrip("/")
+DINER_NAME = "Casey’s Diner"
+LOGO_URL = f"{WEBSITE_URL}/diner-icon.png?v=brand"
 PREVIOUS_DATABASE = Path(os.getenv("DATABASE_PATH", "snr_staff_hub.db")).resolve()
 DATABASE_PATH = Path(os.getenv(
     "CASEYS_DATABASE_PATH", str(PREVIOUS_DATABASE.with_name("caseys_diner.db"))
@@ -121,7 +124,7 @@ def is_owner(interaction: discord.Interaction) -> bool:
 async def require_owner(interaction: discord.Interaction) -> bool:
     if is_owner(interaction):
         return True
-    message = f"❌ This control is restricted to the **{OWNER_ROLE_NAME}** role."
+    message = "❌ This control is restricted to diner owners."
     if interaction.response.is_done():
         await interaction.followup.send(message, ephemeral=True)
     else:
@@ -148,9 +151,9 @@ async def require_staff(interaction: discord.Interaction) -> bool:
     if is_staff(interaction):
         return True
     if interaction.response.is_done():
-        await interaction.followup.send("❌ This SNR system is staff-only.", ephemeral=True)
+        await interaction.followup.send("❌ Casey’s Diner is staff-only.", ephemeral=True)
     else:
-        await interaction.response.send_message("❌ This SNR system is staff-only.", ephemeral=True)
+        await interaction.response.send_message("❌ Casey’s Diner is staff-only.", ephemeral=True)
     return False
 
 
@@ -225,7 +228,7 @@ def channel_setup_text(guild_id):
     for row in alert_channels.status(guild_id):
         destination = f"<#{row['channel_id']}>" if row["channel_id"] else "Not assigned — using existing fallback"
         lines.append(f"• **{row['label']}** → {destination}")
-    return ("📂 **SNR CHANNEL ROUTING**\n"
+    return ("📂 **CASEY’S DINER CHANNEL ROUTING**\n"
             "Run this screen inside the destination channel, then tap what belongs there. "
             "Operational alerts must be private; **Owner Announcements** may be public.\n\n"
             + "\n".join(lines))
@@ -312,8 +315,46 @@ async def delete_response_later(interaction: discord.Interaction, seconds: float
         pass
 
 
+def branded_embed(**kwargs) -> discord.Embed:
+    embed = discord.Embed(**kwargs)
+    embed.set_thumbnail(url=LOGO_URL)
+    return embed
+
+
+profile_lock = asyncio.Lock()
+
+
+async def sync_diner_profile(force=False):
+    """Apply each profile image once per release, with a manual retry for owners."""
+    async with profile_lock:
+        if bot.user is None:
+            return
+        avatar = Path(__file__).with_name("diner-avatar.png").read_bytes()
+        revision = hashlib.sha256(avatar).hexdigest()
+        bot_key = f"discord_profile:{bot.user.id}:{revision}"
+        app_key = f"discord_app_icon:{bot.user.id}:{revision}"
+        with db.connect() as conn:
+            applied = {row[0] for row in conn.execute(
+                "SELECT key FROM caseys_setup WHERE key IN (?, ?)", (bot_key, app_key)
+            )}
+        if force or bot_key not in applied:
+            changes = {}
+            if force or bot_key not in applied:
+                changes["avatar"] = avatar
+            if bot.user.name != DINER_NAME:
+                changes["username"] = DINER_NAME
+            await bot.user.edit(**changes)
+            with db.connect() as conn:
+                conn.execute("INSERT OR IGNORE INTO caseys_setup VALUES (?)", (bot_key,))
+        if force or app_key not in applied:
+            info = await bot.application_info()
+            await info.edit(icon=avatar)
+            with db.connect() as conn:
+                conn.execute("INSERT OR IGNORE INTO caseys_setup VALUES (?)", (app_key,))
+
+
 def panel_embed() -> discord.Embed:
-    embed = discord.Embed(
+    embed = branded_embed(
         title="🍔 CASEY’S DINER — PRO STAFF HUB",
         description=(
             "Four clear starting points. Temporary menus replace themselves so this channel stays tidy.\n\n"
@@ -329,14 +370,13 @@ def panel_embed() -> discord.Embed:
         name="Express Sale",
         value="Tap **New Sale**, choose the customer, then tap their meal. Normal ×1 sales record immediately.",
         inline=False)
-    embed.set_thumbnail(url=f"{WEBSITE_URL}/snr-logo.png")
-    embed.set_footer(text=f"Casey’s Diner • Staff access only • Owner controls: {OWNER_ROLE_NAME}")
+    embed.set_footer(text="Casey’s Diner • Staff access only • Owner controls require owner access")
     return embed
 
 
 def customer_embed(customer: dict) -> discord.Embed:
     membership = customer["membership"]
-    embed = discord.Embed(
+    embed = branded_embed(
         title=f"🍔 {customer['display_name']}",
         colour=discord.Colour.orange(),
     )
@@ -395,12 +435,12 @@ def customer_leaderboard_embed() -> discord.Embed:
             f"{marker} **{discord.utils.escape_markdown(row['display_name'])}** — "
             f"**{money(row['spend'])}** • {row['purchases']} purchase(s)"
         )
-    embed = discord.Embed(
-        title="🏆 SNR CHAMPIONS — MONTHLY CUSTOMER CHASE",
+    embed = branded_embed(
+        title="🏆 CASEY’S DINER CHAMPIONS — MONTHLY CUSTOMER CHASE",
         description=(
             f"**{board['period']} • {board['days_left']} days left**\n"
             "Every confirmed purchase moves customers up the table. The **#1 spender at month end** "
-            "becomes SNR Champion and wins the monthly giveaway.\n\n"
+            "becomes Diner Champion and wins the monthly giveaway.\n\n"
             + ("\n".join(lines) if lines else "No qualifying purchases yet — the first customer takes the crown!")
         ),
         colour=discord.Colour.gold(),
@@ -452,7 +492,7 @@ def sale_embed(result: dict) -> discord.Embed:
     total_price = deal.price * quantity
     total_cost = deal.production_cost * quantity
     total_profit = deal.gross_profit * quantity
-    embed = discord.Embed(
+    embed = branded_embed(
         title="✅ CASEY’S DINER SALE RECORDED",
         colour=discord.Colour.green(),
     )
@@ -484,7 +524,7 @@ def sale_embed(result: dict) -> discord.Embed:
 
 
 def finance_embed(stats: dict, title: str) -> discord.Embed:
-    embed = discord.Embed(title=title, colour=discord.Colour.green())
+    embed = branded_embed(title=title, colour=discord.Colour.green())
     embed.add_field(name="Sales", value=f"**{stats['sales']}**", inline=True)
     embed.add_field(name="Revenue", value=f"**{money(stats['revenue'])}**", inline=True)
     embed.add_field(name="Production Cost", value=f"**{money(stats['production_cost'])}**", inline=True)
@@ -512,7 +552,7 @@ def finance_embed(stats: dict, title: str) -> discord.Embed:
 
 
 def closing_report_embed(stats: dict, delivery: dict) -> discord.Embed:
-    embed = discord.Embed(title="🔒 SNR DAILY CLOSING REPORT", colour=discord.Colour.gold())
+    embed = branded_embed(title="🔒 CASEY’S DINER DAILY CLOSING REPORT", colour=discord.Colour.gold())
     embed.description = "Owner-only snapshot for today in UK time. This does not reset or delete anything."
     embed.add_field(name="Completed Sales", value=f"**{stats['sales']}**", inline=True)
     embed.add_field(name="Revenue", value=f"**{money(stats['revenue'])}**", inline=True)
@@ -1061,7 +1101,7 @@ class OwnerClockOffView(discord.ui.View):
 
 
 class DiscountCodeModal(discord.ui.Modal, title="Create Delivery Discount Code"):
-    code = discord.ui.TextInput(label="Code", placeholder="Example: SNR10", min_length=3, max_length=20)
+    code = discord.ui.TextInput(label="Code", placeholder="Example: DINER10", min_length=3, max_length=20)
     discount_type = discord.ui.TextInput(label="Type", placeholder="percent or fixed", min_length=5, max_length=7)
     amount = discord.ui.TextInput(label="Amount", placeholder="10 = 10% or £10", min_length=1, max_length=6)
     max_uses = discord.ui.TextInput(label="Maximum uses", placeholder="Leave blank for unlimited", required=False, max_length=5)
@@ -1220,7 +1260,7 @@ class RewardSettingsView(discord.ui.View):
             self.add_item(button)
 
 
-class DiscordAnnouncementModal(discord.ui.Modal, title="Post Permanent SNR Announcement"):
+class DiscordAnnouncementModal(discord.ui.Modal, title="Post Permanent Diner Announcement"):
     headline = discord.ui.TextInput(
         label="Announcement headline", placeholder="Example: Casey’s Diner is open", min_length=2, max_length=100)
     message = discord.ui.TextInput(
@@ -1241,11 +1281,10 @@ class DiscordAnnouncementModal(discord.ui.Modal, title="Post Permanent SNR Annou
             channel = bot.get_channel(int(route["channel_id"])) or await bot.fetch_channel(int(route["channel_id"]))
             if not isinstance(channel, discord.TextChannel) or channel.guild.id != interaction.guild_id:
                 raise ValueError("The configured announcements channel is no longer available in this server.")
-            embed = discord.Embed(
+            embed = branded_embed(
                 title=f"📣 {str(self.headline).strip()}",
                 description=str(self.message).strip(), colour=discord.Colour.gold(),
                 timestamp=discord.utils.utcnow())
-            embed.set_thumbnail(url=f"{WEBSITE_URL}/snr-logo.png")
             embed.set_footer(text=f"Official Casey’s Diner announcement • Posted by {interaction.user.display_name}")
             posted = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
             alert_channels.record_owner_announcement(
@@ -1295,7 +1334,7 @@ class OwnerAdminView(discord.ui.View):
         monthly = db.monthly_leaderboard(limit=1)
         active_codes = orders.discount_codes(active_only=True)
         announcement = orders.customer_announcement()
-        embed = discord.Embed(title="👑 SNR OWNER DASHBOARD", colour=discord.Colour.gold())
+        embed = branded_embed(title="👑 CASEY’S DINER OWNER DASHBOARD", colour=discord.Colour.gold())
         embed.description = "Private business overview and administration."
         embed.add_field(name="Today", value=f"{stats['sales']} sales • {money(stats['revenue'])} revenue • {money(stats['gross_profit'])} profit", inline=False)
         embed.add_field(name="Memberships", value="\n".join(f"{VIP_LEVELS[name]['emoji']} {name}: **{total}**" for name, total in counts.items()), inline=True)
@@ -1433,19 +1472,19 @@ class OwnerAdminView(discord.ui.View):
         if await require_owner(interaction):
             await interaction.response.send_modal(DiscordAnnouncementModal())
 
-    @discord.ui.button(label="Set Bot Logo", emoji="🖼️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Update Bot Branding", emoji="🖼️", style=discord.ButtonStyle.secondary)
     async def set_bot_logo(self, interaction, button):
         if not await require_owner(interaction):
             return
-        await interaction.response.edit_message(content="🖼️ Updating the bot logo…", embed=None, view=None)
+        await interaction.response.edit_message(content="🖼️ Updating the Casey’s Diner profile…", embed=None, view=None)
         try:
-            updated = await bot.user.edit(avatar=Path(__file__).with_name("diner-icon.png").read_bytes())
+            await sync_diner_profile(force=True)
             await interaction.edit_original_response(
-                content=f"✅ The main Discord picture for **{updated.name}** is now the official Casey’s Diner logo.")
-        except discord.HTTPException:
-            logging.exception("Discord rejected bot avatar update")
+                content="✅ The Discord bot name and profile images now use the Casey’s Diner branding.")
+        except (discord.HTTPException, OSError):
+            logging.exception("Discord profile update failed")
             await interaction.edit_original_response(
-                content="❌ Discord could not update the picture right now. Wait an hour and try once more.")
+                content="❌ Discord did not finish the profile update. Try again later.")
         asyncio.create_task(delete_response_later(interaction, 5))
 
 
@@ -1551,7 +1590,7 @@ class CustomerAnnouncementView(discord.ui.View):
 
 def custom_reward_embed(row):
     colour = discord.Colour.gold() if row["status"] == "pending" else discord.Colour.green() if row["status"] == "approved" else discord.Colour.red()
-    embed = discord.Embed(title=f"✨ REWARD REQUEST #{row['id']}", colour=colour)
+    embed = branded_embed(title=f"✨ REWARD REQUEST #{row['id']}", colour=colour)
     embed.add_field(name="Customer", value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name="Reward", value=f"**{discord.utils.escape_markdown(row['reward_name'])}**", inline=True)
     embed.add_field(name="Points Cost", value=f"**{int(row['points_cost'])}**", inline=True)
@@ -1598,7 +1637,7 @@ class CustomRewardRequestView(discord.ui.View):
 
 def live_action_embed(row):
     colour = discord.Colour.orange() if row["status"] == "pending" else discord.Colour.green() if row["status"] == "resolved" else discord.Colour.red()
-    embed = discord.Embed(title=f"🔔 LIVE ACTION #{row['id']}", colour=colour)
+    embed = branded_embed(title=f"🔔 LIVE ACTION #{row['id']}", colour=colour)
     embed.add_field(name="Customer", value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name="Request", value=f"**{ACTION_LABELS.get(row['action_type'], row['action_type'])}**", inline=True)
     if row.get("order_id"):
@@ -1668,7 +1707,7 @@ class LiveActionRequestView(discord.ui.View):
 
 
 class RedeemVoucherModal(discord.ui.Modal, title="Redeem Customer Voucher"):
-    voucher_code = discord.ui.TextInput(label="Voucher code", placeholder="SNR-1234ABCD", min_length=8, max_length=20)
+    voucher_code = discord.ui.TextInput(label="Voucher code", placeholder="Enter the voucher code", min_length=8, max_length=20)
 
     async def on_submit(self, interaction):
         if not await require_staff(interaction):
@@ -1811,8 +1850,8 @@ class StaffCommandView(ShiftToolsView):
 def review_leaderboard_embed(guild_id, days):
     rows = orders.review_leaderboard(guild_id, days)
     title = "THIS WEEK" if days == 7 else "THIS MONTH"
-    embed = discord.Embed(
-        title=f"⭐ SNR STAFF RATINGS — {title}", colour=discord.Colour.gold())
+    embed = branded_embed(
+        title=f"⭐ CASEY’S DINER STAFF RATINGS — {title}", colour=discord.Colour.gold())
     if not rows:
         embed.description = "No customer ratings have been submitted in this period yet."
     else:
@@ -1834,7 +1873,7 @@ def review_leaderboard_embed(guild_id, days):
 def customer_review_embed(row):
     stars = "★" * int(row["rating"]) + "☆" * (5 - int(row["rating"]))
     mode = "In-store experience" if row["fulfillment_type"] == "instore" else "Pickup experience" if row["fulfillment_type"] == "pickup" else "Delivery driver"
-    embed = discord.Embed(title=f"⭐ NEW CUSTOMER RATING — ORDER #{row['order_id']}",
+    embed = branded_embed(title=f"⭐ NEW CUSTOMER RATING — ORDER #{row['order_id']}",
                           colour=discord.Colour.gold())
     embed.add_field(name="Customer", value=discord.utils.escape_markdown(row["customer_name"]), inline=True)
     embed.add_field(name=mode, value=discord.utils.escape_markdown(row["staff_name"]), inline=True)
@@ -1866,7 +1905,7 @@ class LowRatingView(discord.ui.View):
 
         async def callback(interaction):
             if not (has_role(interaction, MANAGER_ROLE_NAME) or is_owner(interaction)):
-                await interaction.response.send_message("Managers or the SNR Owner can close this case.", ephemeral=True)
+                await interaction.response.send_message("Managers or a diner owner can close this case.", ephemeral=True)
                 return
             row = orders.resolve_low_review(self.review_id, interaction.user.id, str(interaction.user))
             embed = customer_review_embed(row)
@@ -1881,7 +1920,7 @@ def support_request_embed(row):
     labels = {"food_quality": "Food quality", "delivery_time": "Delivery time",
               "driver_behaviour": "Driver behaviour", "missing_items": "Missing items",
               "other": "Other"}
-    embed = discord.Embed(title=f"🆘 ORDER PROBLEM — ORDER #{row['order_id']}",
+    embed = branded_embed(title=f"🆘 ORDER PROBLEM — ORDER #{row['order_id']}",
                           colour=discord.Colour.red())
     embed.add_field(name="Customer", value=discord.utils.escape_markdown(row["customer_name"]), inline=True)
     embed.add_field(name="Problem", value=labels.get(row["issue_type"], row["issue_type"]), inline=True)
@@ -1922,8 +1961,8 @@ class ReviewPeriodView(discord.ui.View):
             await send_ephemeral(interaction, embed=review_leaderboard_embed(interaction.guild_id, 30))
 
 
-def raffle_embed(raffle: dict | None, *, title="🎟️ SNR RAFFLE CENTRE") -> discord.Embed:
-    embed = discord.Embed(title=title, colour=discord.Colour.gold())
+def raffle_embed(raffle: dict | None, *, title="🎟️ CASEY’S DINER RAFFLE CENTRE") -> discord.Embed:
+    embed = branded_embed(title=title, colour=discord.Colour.gold())
     if not raffle:
         embed.description = "No raffle has been created yet. An owner can create one below."
         return embed
@@ -1946,7 +1985,7 @@ def raffle_embed(raffle: dict | None, *, title="🎟️ SNR RAFFLE CENTRE") -> d
 def raffle_request_embed(row: dict) -> discord.Embed:
     colours = {"pending": discord.Colour.orange(), "confirmed": discord.Colour.green(),
                "rejected": discord.Colour.red(), "cancelled": discord.Colour.dark_grey()}
-    embed = discord.Embed(title=f"🎟️ RAFFLE REQUEST #{int(row['id'])}",
+    embed = branded_embed(title=f"🎟️ RAFFLE REQUEST #{int(row['id'])}",
                           colour=colours.get(row["status"], discord.Colour.gold()))
     numbers = ", ".join(str(number) for number in row["numbers"])
     embed.description = (f"Customer: **{discord.utils.escape_markdown(row['customer_name'])}**\n"
@@ -1992,8 +2031,8 @@ class RaffleRequestView(discord.ui.View):
         self.add_item(reject)
 
 
-class RaffleCreateModal(discord.ui.Modal, title="Create New SNR Raffle"):
-    raffle_title = discord.ui.TextInput(label="Raffle title", placeholder="Example: SNR Summer Raffle", min_length=3, max_length=80)
+class RaffleCreateModal(discord.ui.Modal, title="Create New Diner Raffle"):
+    raffle_title = discord.ui.TextInput(label="Raffle title", placeholder="Example: Diner Summer Raffle", min_length=3, max_length=80)
     prize = discord.ui.TextInput(label="Prize", placeholder="Example: £10,000 cash", min_length=2, max_length=120)
     price = discord.ui.TextInput(label="Price per number", placeholder="Example: 100", min_length=1, max_length=10)
 
@@ -2009,7 +2048,7 @@ class RaffleCreateModal(discord.ui.Modal, title="Create New SNR Raffle"):
         await interaction.response.send_message(embed=raffle_embed(row, title="✅ RAFFLE CREATED"), ephemeral=True)
 
 
-class RaffleEditModal(discord.ui.Modal, title="Edit Current SNR Raffle"):
+class RaffleEditModal(discord.ui.Modal, title="Edit Current Diner Raffle"):
     def __init__(self, raffle):
         super().__init__()
         self.raffle_title = discord.ui.TextInput(label="Raffle title", default=raffle["title"], min_length=3, max_length=80)
@@ -2079,7 +2118,7 @@ class RaffleConfirmView(discord.ui.View):
                 title = "🔒 RAFFLE ENTRIES CLOSED"
             elif self.action == "draw":
                 row = raffles.draw(interaction.user.id, str(interaction.user))
-                title = "🏆 SNR RAFFLE WINNER"
+                title = "🏆 CASEY’S DINER RAFFLE WINNER"
             elif self.action == "reopen":
                 row = raffles.reopen(interaction.user.id, str(interaction.user))
                 title = "🟢 RAFFLE REOPENED"
@@ -2203,7 +2242,7 @@ class MoreToolsView(discord.ui.View):
         if await require_owner(interaction):
             await send_ephemeral(
                 interaction,
-                "👑 **SNR Owner Controls**\nManage memberships, shifts, finances and branding.",
+                "👑 **Casey’s Diner Owner Controls**\nManage memberships, shifts, finances and branding.",
                 view=OwnerAdminView(),
             )
 
@@ -2282,8 +2321,8 @@ def live_queue_snapshot(guild_id):
 def live_queue_embed(snapshot):
     counts = snapshot["counts"]
     total = int(snapshot["total"])
-    embed = discord.Embed(
-        title=f"🔔 SNR LIVE QUEUE — {total} WAITING",
+    embed = branded_embed(
+        title=f"🔔 CASEY’S DINER LIVE QUEUE — {total} WAITING",
         description=("Choose one job from the dropdown. Only that job opens, keeping Discord clean."
                      if total else "✅ Everything is clear. There are no staff actions waiting."),
         colour=discord.Colour.red() if snapshot["overdue"] else
@@ -2459,7 +2498,7 @@ class LegacyStaffPanel(discord.ui.View):
 
 
 def pack_claim_embed(row):
-    embed = discord.Embed(title=f"🎴 PACK REQUEST #{row['id']}", colour=discord.Colour.gold())
+    embed = branded_embed(title=f"🎴 PACK REQUEST #{row['id']}", colour=discord.Colour.gold())
     embed.description = (f"Customer: **{discord.utils.escape_markdown(row['customer_name'])}**\n"
                          "Reward: **1 pack containing 2 trading cards**\n"
                          f"Status: **{row['status']}**\n"
@@ -2554,7 +2593,7 @@ def delivery_order_embed(row):
     if fulfillment == 'instore':
         icon, order_type = '💳', 'IN-STORE'
         status = 'PAYMENT CONFIRMED — SALE RECORDED' if row['status'] == 'paid' else 'CUSTOMER AT COUNTER — CONFIRM PAYMENT' if row['status'] == 'pending' else status
-    embed = discord.Embed(title=f"{icon} {order_type} ORDER #{row['id']}", colour=colours.get(row['status'], discord.Colour.orange()))
+    embed = branded_embed(title=f"{icon} {order_type} ORDER #{row['id']}", colour=colours.get(row['status'], discord.Colour.orange()))
     embed.add_field(name='Customer', value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name='Total Owed', value=f"**{money(row['price'])}**", inline=True)
     embed.add_field(name='Status', value=f"**{status}**", inline=True)
@@ -2632,7 +2671,7 @@ def late_order_embed(row):
     urgent = int(row.get('late_level') or health['level']) >= 2
     icon = '🔴' if urgent else '🟠'
     stage = str(row['status']).replace('_', ' ').title()
-    embed = discord.Embed(
+    embed = branded_embed(
         title=f"{icon} {'OVERDUE' if urgent else 'ORDER TIME WARNING'} — ORDER #{row['id']}",
         colour=discord.Colour.red() if urgent else discord.Colour.orange(),
     )
@@ -2650,7 +2689,7 @@ def late_order_embed(row):
 def delivery_fee_embed(row):
     colour = discord.Colour.red() if row['status'] == 'owed' else discord.Colour.green()
     status = {'owed': 'OWED', 'paid': 'PAID', 'waived': 'WAIVED'}.get(row['status'], row['status'].upper())
-    embed = discord.Embed(title=f"⚠️ DELIVERY FEE #{row['id']}", colour=colour)
+    embed = branded_embed(title=f"⚠️ DELIVERY FEE #{row['id']}", colour=colour)
     embed.add_field(name='Customer', value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name='Amount', value=f"**{money(row['amount'])}**", inline=True)
     embed.add_field(name='Status', value=f"**{status}**", inline=True)
@@ -2889,7 +2928,7 @@ def delivery_dashboard_embed(guild_id):
     service = orders.service_mode()
     health = orders.health_counts(guild_id)
     problems = [row for row in orders.pending_support() if row['guild_id'] == str(guild_id)]
-    embed = discord.Embed(title='🚗 SNR DELIVERY DASHBOARD', colour=discord.Colour.orange())
+    embed = branded_embed(title='🚗 CASEY’S DINER DELIVERY DASHBOARD', colour=discord.Colour.orange())
     embed.add_field(name='Waiting', value=f"**{counts['pending']}**", inline=True)
     embed.add_field(name='Accepted', value=f"**{counts['accepted']}**", inline=True)
     embed.add_field(name='On The Way', value=f"**{counts['on_way']}**", inline=True)
@@ -2945,7 +2984,7 @@ def account_request_embed(row):
         'approved': discord.Colour.green(),
         'rejected': discord.Colour.red(),
     }.get(row['status'], discord.Colour.orange())
-    embed = discord.Embed(title=f"👤 WEBSITE ACCOUNT REQUEST #{row['id']}", colour=colour)
+    embed = branded_embed(title=f"👤 WEBSITE ACCOUNT REQUEST #{row['id']}", colour=colour)
     embed.add_field(
         name='Customer',
         value=f"**{discord.utils.escape_markdown(row['customer_name'])}**",
@@ -2960,12 +2999,12 @@ def account_request_embed(row):
     if row['request_type'] == 'reset':
         embed.set_footer(text='Approving this reset signs out all old website sessions')
     else:
-        embed.set_footer(text='Approval unlocks this customer’s SNR card')
+        embed.set_footer(text='Approval unlocks this customer’s Casey’s Diner loyalty card')
     return embed
 
 
 def account_created_embed(row):
-    embed = discord.Embed(title=f"👤 NEW SNR ACCOUNT #{row['id']}", colour=discord.Colour.green())
+    embed = branded_embed(title=f"👤 NEW CASEY’S DINER ACCOUNT #{row['id']}", colour=discord.Colour.green())
     embed.add_field(name='Customer', value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name='Status', value='**ACTIVE NOW**', inline=True)
     embed.description = (
@@ -3087,7 +3126,7 @@ async def notify_late_orders():
                 continue
             mention, allowed = staff_ping(channel)
             message = await channel.send(
-                content=mention or '⏱️ **SNR order timing alert**',
+                content=mention or '⏱️ **Casey’s Diner order timing alert**',
                 embed=late_order_embed(row), allowed_mentions=allowed)
             orders.mark_late_alert(row['id'], row['late_level'])
             asyncio.create_task(message.delete(delay=30 * 60))
@@ -3283,6 +3322,11 @@ async def on_ready() -> None:
     if not notify_customer_services.is_running():
         notify_customer_services.start()
 
+    try:
+        await sync_diner_profile()
+    except (discord.HTTPException, OSError):
+        logging.exception("Casey’s Diner profile branding did not finish")
+
 
 @bot.event
 async def setup_hook() -> None:
@@ -3312,25 +3356,64 @@ async def setup_hook() -> None:
         await bot.tree.sync()
 
 
-@bot.tree.command(name="snrhub_panel", description="Owner: post the permanent diner staff control panel.")
-async def snr_panel(interaction: discord.Interaction) -> None:
+def is_staff_panel(message):
+    return (
+        bot.user is not None and message.author.id == bot.user.id
+        and any(getattr(button, "custom_id", None) == "snr:record_sale"
+                for row in message.components for button in row.children)
+    )
+
+
+@bot.tree.command(name="snrhub_panel", description="Owner: refresh or post the Casey’s Diner staff panel.")
+@app_commands.describe(message_id="Optional ID of an older staff panel in this channel")
+async def snr_panel(interaction: discord.Interaction, message_id: str | None = None) -> None:
     if not await require_owner(interaction):
         return
-    await interaction.response.send_message("✅ Staff panel posted.", ephemeral=True)
-    await interaction.channel.send(embed=panel_embed(), view=StaffPanel())
+    await interaction.response.defer(ephemeral=True)
+    channel = interaction.channel
+    if not isinstance(channel, discord.TextChannel):
+        await interaction.followup.send("Use this in the staff panel’s text channel.", ephemeral=True)
+        return
+    try:
+        if message_id:
+            existing = await channel.fetch_message(int(message_id))
+            if not is_staff_panel(existing):
+                await interaction.followup.send("That message is not this bot’s staff panel.", ephemeral=True)
+                return
+        else:
+            existing = next((message for message in await channel.pins() if is_staff_panel(message)), None)
+            if existing is None:
+                async for message in channel.history(limit=100):
+                    if is_staff_panel(message):
+                        existing = message
+                        break
+        if existing:
+            await existing.edit(embed=panel_embed(), view=StaffPanel())
+        else:
+            await channel.send(embed=panel_embed(), view=StaffPanel())
+    except (ValueError, discord.HTTPException):
+        await interaction.followup.send(
+            "Could not refresh the staff panel. Check the message ID and the bot’s channel permissions.",
+            ephemeral=True,
+        )
+        return
+    await interaction.followup.send(
+        "✅ Casey’s Diner staff panel updated." if existing else "✅ Casey’s Diner staff panel posted.",
+        ephemeral=True,
+    )
 
 
-@bot.tree.command(name="snrhub_owner", description="Open the private SNR Owner control centre.")
+@bot.tree.command(name="snrhub_owner", description="Open the private Casey’s Diner owner control centre.")
 async def snr_owner(interaction: discord.Interaction) -> None:
     if not await require_owner(interaction):
         return
     await interaction.response.send_message(
-        "👑 **SNR Owner Controls**\nManage memberships, shifts, finances and branding.",
+        "👑 **Casey’s Diner Owner Controls**\nManage memberships, shifts, finances and branding.",
         view=OwnerAdminView(), ephemeral=True,
     )
 
 
-@bot.tree.command(name="snrhub_channels", description="Owner: route each SNR alert to this private channel.")
+@bot.tree.command(name="snrhub_channels", description="Owner: route each Casey’s Diner alert to this private channel.")
 async def snr_channels(interaction: discord.Interaction) -> None:
     if not await require_owner(interaction):
         return
@@ -3338,14 +3421,14 @@ async def snr_channels(interaction: discord.Interaction) -> None:
         channel_setup_text(interaction.guild_id), view=ChannelSetupView(), ephemeral=True)
 
 
-@bot.tree.command(name="snrhub_create_channels", description="Owner: create and wire the SNR alert channels automatically.")
+@bot.tree.command(name="snrhub_create_channels", description="Owner: create and wire the Casey’s Diner alert channels automatically.")
 async def snr_create_channels(interaction: discord.Interaction) -> None:
     """Create one destination per alert type, reusing an existing same-name channel."""
     if not await require_owner(interaction):
         return
     guild = interaction.guild
     if guild is None:
-        await interaction.response.send_message("Use this command inside your SNR Discord server.", ephemeral=True)
+        await interaction.response.send_message("Use this command inside the Casey’s Diner Discord server.", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True)
     names = {
@@ -3370,16 +3453,16 @@ async def snr_create_channels(interaction: discord.Interaction) -> None:
                     me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True),
                 }
             channel = await guild.create_text_channel(channel_name, overwrites=overwrites,
-                                                      reason="SNR alert channel setup")
+                                                      reason="Casey’s Diner alert channel setup")
             created.append(channel.mention)
         alert_channels.configure(alert_type, channel.id, guild.id, interaction.user.id, str(interaction.user))
         if alert_type == "active_orders":
             orders.configure(channel.id, guild.id, interaction.user.id, str(interaction.user))
         elif alert_type == "new_accounts":
             accounts.configure_notifications(channel.id, guild.id, interaction.user.id, str(interaction.user))
-    made = ", ".join(created) if created else "No new channels were needed; existing SNR channels were reused."
+    made = ", ".join(created) if created else "No new channels were needed; existing diner channels were reused."
     await interaction.followup.send(
-        "✅ **SNR channels are ready and linked.**\n" + made +
+        "✅ **Casey’s Diner channels are ready and linked.**\n" + made +
         "\n\nDelivery, account, raffle, reward and review alerts now route separately.",
         ephemeral=True,
     )
@@ -3390,7 +3473,7 @@ async def snr_create_channels(interaction: discord.Interaction) -> None:
 @bot.tree.command(name='snrhub_orders_setup', description='Owner: use this private channel for website delivery orders.')
 async def orders_setup(interaction: discord.Interaction):
     if not is_owner(interaction):
-        await interaction.response.send_message(f'{OWNER_ROLE_NAME} only.', ephemeral=True)
+        await interaction.response.send_message('Diner owners only.', ephemeral=True)
         return
     channel = interaction.channel
     if not isinstance(channel, discord.TextChannel) or (GUILD_ID and interaction.guild_id != GUILD_ID):
@@ -3417,7 +3500,7 @@ async def orders_setup(interaction: discord.Interaction):
 @bot.tree.command(name='snrhub_accounts_setup', description='Owner: use this private channel for new-account alerts.')
 async def accounts_setup(interaction: discord.Interaction):
     if not is_owner(interaction):
-        await interaction.response.send_message(f'{OWNER_ROLE_NAME} only.', ephemeral=True)
+        await interaction.response.send_message('Diner owners only.', ephemeral=True)
         return
     channel = interaction.channel
     if not isinstance(channel, discord.TextChannel) or (GUILD_ID and interaction.guild_id != GUILD_ID):
@@ -3454,14 +3537,14 @@ async def orders_pending(interaction: discord.Interaction):
     await show_live_queue(interaction)
 
 
-@bot.tree.command(name='snrhub_raffle', description='Open the integrated SNR raffle centre.')
+@bot.tree.command(name='snrhub_raffle', description='Open the integrated Casey’s Diner raffle centre.')
 async def raffle_centre_command(interaction: discord.Interaction):
     if await require_staff(interaction):
         await interaction.response.send_message(
             embed=raffle_embed(raffles.current()), view=RaffleCentreView(), ephemeral=True)
 
 
-@bot.tree.command(name="snrhub_sale", description="Record an SNR sale using only the customer name.")
+@bot.tree.command(name="snrhub_sale", description="Record a Casey’s Diner sale using only the customer name.")
 @app_commands.describe(name="Customer character name")
 async def sale(interaction: discord.Interaction, name: str) -> None:
     if await require_staff(interaction):
@@ -3483,7 +3566,7 @@ async def birdy(interaction: discord.Interaction) -> None:
         )
 
 
-@bot.tree.command(name="snrhub_report", description="Show a full SNR sales report.")
+@bot.tree.command(name="snrhub_report", description="Show a full Casey’s Diner sales report.")
 @app_commands.choices(period=[
     app_commands.Choice(name="Today (UK time)", value=-1),
     app_commands.Choice(name="Last 7 days", value=7),
@@ -3495,7 +3578,7 @@ async def report(interaction: discord.Interaction, period: app_commands.Choice[i
         return
     stats = db.report(today=period.value == -1, days=period.value if period.value > 0 else None)
     await interaction.response.send_message(
-        embed=finance_embed(stats, f"💷 SNR FINANCE — {period.name.upper()}"),
+        embed=finance_embed(stats, f"💷 CASEY’S DINER FINANCE — {period.name.upper()}"),
         ephemeral=True,
     )
 

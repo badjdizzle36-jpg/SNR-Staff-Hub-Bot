@@ -461,7 +461,7 @@ class DeliveryStore:
                               "unit_price": deal.price, "line_total": deal.price * quantity})
                 units += quantity
         if not items:
-            raise ValueError("Choose at least one SNR deal.")
+            raise ValueError("Choose at least one Casey’s Diner deal.")
         if units > 20:
             raise ValueError("A delivery can contain up to 20 deals in total.")
         subtotal = sum(item["line_total"] for item in items)

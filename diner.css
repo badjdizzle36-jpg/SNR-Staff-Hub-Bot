@@ -233,3 +233,17 @@ button, .back, .diner-auth form[action="/login"] button {
   color: #fff; background: #b62736; padding: .3rem .5rem; border-radius: .45rem; white-space: nowrap;
 }
 .diner-welcome a { color: var(--teal-ink); }
+
+.diner-brand img {
+  display: block;
+  width: min(100%, 13.5rem);
+  height: auto;
+  margin: 0 auto .6rem;
+  border-radius: .65rem;
+}
+.quick-brand img {
+  display: block;
+  width: clamp(4.5rem, 18vw, 6.5rem);
+  height: auto;
+  border-radius: .4rem;
+}

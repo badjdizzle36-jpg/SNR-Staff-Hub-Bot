@@ -39,7 +39,7 @@ def order_progress(status: str, fulfillment: str) -> tuple[list[str], int]:
     return steps, stage.get(status, 0)
 
 
-DINER_BRAND = """<div class="diner-brand" aria-label="Casey’s Diner"><strong>CASEY’S</strong><span>DINER</span><p>GOOD FOOD · GREAT TIMES</p></div>"""
+DINER_BRAND = """<div class="diner-brand" aria-label="Casey’s Diner"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"><p>GOOD FOOD · GREAT TIMES</p></div>"""
 
 
 def page(title: str, content: str) -> str:
@@ -47,7 +47,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png"><link rel="apple-touch-icon" href="/diner-icon.png"><link rel="stylesheet" href="/diner.css?v=4"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=5"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -498,7 +498,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         for key, icon, label in account_tabs
     )
     return page(f'{customer["display_name"]} • Casey’s Diner', f'''<section class="card quick-hub" id="customer-app"{sync_data}>{top_order}{review_popup}<div id="service-toast" role="status"></div>
-      <header class="quick-app-head"><div class="quick-brand"><span><strong>Casey’s Diner</strong></span></div><span class="quick-service {service_class}">● {service_text}</span></header>
+      <header class="quick-app-head"><div class="quick-brand"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"></div><span class="quick-service {service_class}">● {service_text}</span></header>
       <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Loyalty Card</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
       <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{recovery}
