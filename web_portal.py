@@ -21,59 +21,11 @@ from delivery_orders import DeliveryStore
 from staff_shifts import StaffShifts
 from reward_claims import ClaimStore
 from raffles import RaffleStore
-from city_run import BUSINESSES, CityRunStore
-from city_dashboard import dashboard, DASHBOARD_JS
-from compact_market import feed_html, normal_options
-from city_artwork import poster_markup, sticker_path, sticker_svg
-from city_trades import MARKETPLACE_JS, TradeStore, exchange_html
 from snr_core import DEALS, VIP_LEVELS, SNRDatabase, normalize_name
 
 LONDON = ZoneInfo("Europe/London")
 MAX_REQUESTS_PER_MINUTE = 15
 ACTIVE_ORDER_STATUSES = ("accepted", "on_way", "arrived", "ready_for_pickup", "processing")
-LOGO_IMAGE = Path(__file__).with_name("snr-logo.png").read_bytes()
-CITY_RUN_BOARD_IMAGE = Path(__file__).with_name("city-run-board-v4.png").read_bytes()
-# This is the exact perimeter order in the supplied poster (top, right, left,
-# bottom). It is deliberately separate from the database collection order so
-# a reveal can never show a neighbouring business photo.
-CITY_BOARD_PHOTO_ORDER = (
-    [f"food-{i}" for i in range(1, 6)]
-    + [f"nightlife-{i}" for i in range(1, 6)]
-    + [f"shops-{i}" for i in range(1, 6)]
-    + [f"luxury-{i}" for i in range(1, 4)]
-    + [f"mechanics-{i}" for i in range(1, 7)]
-    + [f"motors-{i}" for i in range(1, 5)]
-    + [f"finance-{i}" for i in range(1, 5)]
-    + [f"services-{i}" for i in range(1, 7)]
-)
-CITY_STICKER_IMAGES = {
-    key: Path(__file__).with_name(f"city-sticker-{index + 1:02d}.jpg")
-    for index, key in enumerate(CITY_BOARD_PHOTO_ORDER)
-}
-
-
-def city_business_svg(business_key: str) -> bytes | None:
-    """Small exact-name vector artwork; fast enough for embedded game phones."""
-    business = next((row for row in BUSINESSES if row["key"] == business_key), None)
-    if not business:
-        return None
-    icons = {
-        "food": '<path d="M42 65c2-17 14-27 34-27s32 10 34 27H42zm-3 8h74v9H39zm8 17h58l-6 12H53z"/><circle cx="61" cy="54" r="2"/><circle cx="77" cy="49" r="2"/><circle cx="92" cy="55" r="2"/>',
-        "nightlife": '<path d="M47 35h58L82 66v25h15v10H55V91h15V66L47 35zm15 10 14 15 14-15H62z"/><path d="M115 39l4 9 10 1-8 7 3 10-9-5-9 5 3-10-8-7 10-1z"/>',
-        "mechanics": '<path d="M51 41a22 22 0 0 0 28 27l27 27-12 12-27-27a22 22 0 0 1-27-28l13 13 12-4 4-12-18-8z"/><circle cx="101" cy="101" r="4"/>',
-        "motors": '<path d="M38 79l9-24h58l12 24 8 3v17h-12v-8H48v8H36V82l2-3zm17-16-6 16h56l-8-16H55z"/><circle cx="57" cy="88" r="8"/><circle cx="105" cy="88" r="8"/>',
-        "shops": '<path d="M49 53h64l-6 55H55l-6-55zm15 0c0-14 7-23 17-23s17 9 17 23h-8c0-9-3-14-9-14s-9 5-9 14h-8z"/><path d="M63 72h36" fill="none" stroke="currentColor" stroke-width="6"/>',
-        "luxury": '<path d="M45 54l16-20h40l16 20-36 54-36-54zm18 0 18 39 18-39-10-12H73L63 54z"/><path d="M45 54h72M81 93V42" fill="none" stroke="currentColor" stroke-width="5"/>',
-        "finance": '<path d="M38 52l43-24 43 24v9H38v-9zm8 18h12v34H46V70zm23 0h12v34H69V70zm23 0h12v34H92V70zm-52 42h82v10H40z"/>',
-        "services": '<path d="M81 27l38 14v29c0 26-16 42-38 55-22-13-38-29-38-55V41l38-14zm0 19-8 17-19 3 14 13-3 19 16-9 16 9-3-19 14-13-19-3-8-17z"/>',
-    }
-    initials = "".join(word[0] for word in business["name"].replace("&", " ").split()[:3]).upper()
-    colour = business["colour"]
-    name = html.escape(business["name"])
-    short_name = html.escape(business["name"][:25])
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 112" role="img" aria-label="{name}"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="{colour}" stop-opacity=".78"/><stop offset=".6" stop-color="#15171d"/><stop offset="1" stop-color="#050608"/></linearGradient><radialGradient id="l"><stop stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="160" height="112" rx="14" fill="url(#g)"/><circle cx="130" cy="15" r="45" fill="url(#l)"/><g fill="#fff4d0" color="#fff4d0" transform="translate(5 0) scale(.75)">{icons[business['collection_key']]}</g><rect x="9" y="84" width="142" height="20" rx="7" fill="#050608" fill-opacity=".78"/><text x="15" y="98" fill="#fff" font-family="Arial,sans-serif" font-size="9" font-weight="700">{short_name}</text><text x="146" y="22" fill="#fff7cf" text-anchor="end" font-family="Arial,sans-serif" font-size="10" font-weight="900">{initials}</text></svg>'''
-    return svg.encode("utf-8")
-
 CSS = """
 :root{--gold:#ffe53b;--cream:#fff9e8;--muted:#f4d8ce}*{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 10% 0%,#f02417 0,transparent 55%),radial-gradient(ellipse at 100% 45%,#9d120c 0,transparent 60%),#350708;background-attachment:fixed;color:var(--cream);font:16px/1.5 Inter,Arial,sans-serif}
@@ -94,16 +46,10 @@ form{display:flex;gap:10px;margin-top:18px}input,select,textarea{min-width:0;fle
 @media(max-width:560px){.customer-shell .wrap{width:100%;padding:0}.quick-hub{min-height:100vh;border:0;border-radius:0}.quick-app-head{padding:10px 12px}.quick-brand img{width:41px;height:41px}.quick-welcome{padding:12px 13px 6px}.quick-welcome .name{font-size:25px}.quick-content{padding:7px 10px 24px}.quick-loyalty{padding:14px}.quick-loyalty h2{font-size:21px}.quick-actions{gap:7px}.quick-action{min-height:75px;padding:10px}.quick-order{grid-template-columns:43px 1fr auto;padding:10px}.quick-order-icon{width:43px;height:43px}.quick-metrics{gap:5px}.quick-metrics div{padding:8px 3px}.quick-metrics strong{font-size:12px}.quick-hub>.app-tabs{bottom:5px;width:calc(100vw - 10px);border-radius:15px}.quick-hub .app-tab{width:auto}.customer-shell footer{display:none}}
 .unified-card{max-width:600px;margin:8px auto 15px;aspect-ratio:auto;min-height:275px;gap:15px}.unified-card:hover{transform:none}.member-identity{display:flex;align-items:center;gap:14px}.member-identity .card-holder{font-size:14px;font-weight:700}.card-reward{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:0;background:transparent;color:#fff6db;text-align:left;box-shadow:none}.card-reward strong{display:block;font-size:clamp(19px,4.8vw,26px)}.card-reward small{display:block;margin-top:5px}.reward-arrow{font-size:25px;color:#ffe4a3}.member-progress{height:5px;overflow:hidden;border-radius:8px;background:#ffffff26;margin-top:-5px}.member-progress>span{display:block;height:100%;background:linear-gradient(90deg,#b78b35,#fff1b5);border-radius:8px}.member-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;border-top:1px solid #f8dc9444;padding-top:13px}.member-actions button{width:100%;min-width:0;padding:12px 7px;border-radius:11px;background:linear-gradient(120deg,#d9b65f,#fff1b8,#c99c45);color:#221909;box-shadow:none;font-size:13px}.member-actions button+button{background:#180b1180;border:1px solid #ddc78a88;color:#fff1c9}.member-actions button:disabled{opacity:.55;cursor:not-allowed;filter:none}.member-actions span,.member-actions small{display:block}.member-actions small{font-size:9px;color:inherit;opacity:.85;margin-top:4px}.vip-black{background:radial-gradient(ellipse at 90% 0%,#a28b4b33,transparent 65%),linear-gradient(125deg,#08090c,#292a2f 45%,#101114 72%,#050507);border-color:#baa06a;box-shadow:0 14px 35px #0009,inset 0 1px 0 #e8d4a766,inset 0 -1px 0 #000}.vip-black:before{opacity:.35}.vip-black:after{opacity:.45}.vip-black .store-card-top{color:#e9d7aa}.vip-black .store-card-top b{background:#d1b16b1a;border-color:#cbb47888}.vip-black .card-holder,.vip-black strong{text-shadow:0 1px 2px #000}.vip-black .card-holder small{color:#bdb9ad}.vip-black .member-actions button+button{background:#121316}.vip-black:hover{box-shadow:0 14px 35px #0009,inset 0 1px 0 #e8d4a766}@media(max-width:360px){.unified-card{padding:15px;gap:12px}.member-actions button{font-size:11px}.member-identity .card-holder{font-size:12px}}
 .home-pack-form{margin:0;display:block}.home-pack-form button{width:100%;padding:11px;font-size:13px}.home-pack-form button:disabled{opacity:.6;cursor:not-allowed}.membership-link{padding:4px;background:none;border:0;color:#ffe5ad;text-align:left;font-size:12px;box-shadow:none}.membership-gallery{margin:18px 0}.membership-gallery h2{font-size:21px}.membership-gallery>p{font-size:13px}.tier-cards{display:flex;gap:13px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 3px 16px}.tier-tile{flex:0 0 min(285px,88%);scroll-snap-align:start;background:#231516;border:1px solid #806643;border-radius:17px;padding:12px}.tier-current{border:2px solid #ffdf74}.tier-tile svg{display:block;width:100%;height:auto}.tier-tile h3{font-size:17px;color:#ffe3a3;margin:12px 0 5px}.tier-tile p,.tier-tile li{font-size:12px}.tier-tile ul{padding-left:17px;margin:9px 0}.tier-tile li{margin:6px 0}
-.city-run-hero{padding:18px;border-radius:18px;background:radial-gradient(circle at 85% 15%,#ffd95d66,transparent 35%),linear-gradient(135deg,#24150e,#11151d 58%,#08252b);border:1px solid #d6b459;box-shadow:0 12px 35px #0008}.city-run-hero small,.city-run-hero strong,.city-run-hero span{display:block}.city-run-hero small{color:#f1cf74;letter-spacing:1.4px;font-weight:900}.city-run-hero strong{font-size:28px;line-height:1.05;margin:7px 0}.city-run-hero span{color:#d4cab5}.city-run-score{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0}.city-run-score div{padding:10px 5px;border-radius:13px;background:#111216;border:1px solid #6e5b30;text-align:center}.city-run-score b,.city-run-score small{display:block}.city-run-score b{font-size:20px;color:#f0ce73}.city-run-score small{font-size:9px;color:#bcb5a6}.city-reveal-form{display:block;margin:12px 0}.city-reveal-form button{width:100%;background:linear-gradient(135deg,#f5d770,#d89418);color:#191006}.city-reveal-form button:disabled{opacity:.5}.city-route{margin-top:10px;border:1px solid #5e5238;border-radius:15px;background:#101113;overflow:hidden}.city-route>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px;cursor:pointer;list-style:none}.city-route>summary::-webkit-details-marker{display:none}.city-route>summary strong{color:#f4dfaa}.city-route>summary span{flex:none;padding:4px 8px;border-radius:99px;background:#ffffff0e;font-size:11px}.city-business-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:0 10px 12px}.city-business{min-width:0;overflow:hidden;border-radius:12px;background:#191a1d;border:1px solid #3c3d42}.city-business-art{display:grid;place-items:center;min-height:72px;background:#090a0c}.city-business-art img{display:block;width:100%;height:auto;aspect-ratio:10/7;object-fit:cover}.city-business-copy{padding:8px}.city-business-copy strong,.city-business-copy small{display:block}.city-business-copy strong{font-size:11px;line-height:1.2;overflow-wrap:anywhere}.city-business-copy small{margin-top:4px;color:#a9a497;font-size:9px}.city-business.locked{filter:saturate(.15);opacity:.55}.city-business.owned{border-color:var(--set-colour);box-shadow:inset 0 0 14px color-mix(in srgb,var(--set-colour) 20%,transparent)}.city-reveal-result{text-align:center}.city-reveal-result .city-business{max-width:300px;margin:15px auto}.city-draft{padding:22px;text-align:center;border:1px solid #6d5a31;border-radius:16px;background:#111216}
 .city-collection-focus{margin:14px 0 10px;padding:16px;border:2px solid #f4ce64;border-radius:17px;background:linear-gradient(135deg,#291b0a,#0d1118 65%,#09262b);box-shadow:0 0 22px #e3a72b2b}.city-collection-focus header{display:flex;align-items:end;justify-content:space-between;gap:12px}.city-collection-focus small,.city-collection-focus strong{display:block}.city-collection-focus header>span>small{color:#f4ce64;font-weight:950;letter-spacing:1.5px}.city-collection-focus header>span>strong{margin-top:3px;font-size:24px}.city-collection-focus header>b{color:#fff2bb;font-size:24px}.city-collection-track{height:12px;margin-top:12px;overflow:hidden;border:1px solid #f4ce6455;border-radius:99px;background:#050608}.city-collection-track span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ff344c,#f7c84f,#36dce7);box-shadow:0 0 12px #f7c84f}
 .city-route-reward{padding:0 10px 12px}.city-route-reward form,.city-grand form{display:block;margin:8px 0}.city-route-reward button,.city-grand button{width:100%}.city-grand{margin-top:13px;padding:16px;border:1px solid #d3ae51;border-radius:15px;background:linear-gradient(135deg,#251b0c,#111216)}.city-grand>strong{display:block;color:#f3d477;font-size:19px}.city-grand .muted{margin-bottom:0}
-/* Full GTA-style City Run board. The inner board stays wide and scrolls safely on LB/iOS. */
-.city-board-viewport{width:100vw;position:relative;left:50%;transform:translateX(-50%);overflow-x:auto;padding:5px 12px 14px;scrollbar-width:thin}.city-board{width:min(1120px,calc(100vw - 24px));min-width:860px;margin:0 auto;padding:8px;border:3px solid #b8903e;border-radius:14px;background:linear-gradient(145deg,#090b10,#17120c);box-shadow:0 12px 35px #000b,inset 0 0 0 1px #f5d77655}.city-board-row{display:grid;gap:6px}.city-board-top,.city-board-bottom{grid-template-columns:repeat(10,minmax(0,1fr))}.city-board-middle{display:grid;grid-template-columns:1fr 3.15fr 1fr;gap:6px;margin:6px 0}.city-board-column{display:grid;grid-template-rows:repeat(9,minmax(0,1fr));gap:6px}.city-board-centre{min-width:0;display:grid;grid-template-columns:1.15fr .85fr;grid-template-rows:auto 1fr;gap:9px;padding:14px;border:1px solid #c09b4b;border-radius:8px;background:radial-gradient(circle at 75% 18%,#294d6755,transparent 45%),linear-gradient(145deg,#0b1927,#132535 55%,#101012);box-shadow:inset 0 0 35px #c08c2930}.city-board-tile{min-width:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;min-height:100px;border:2px solid var(--set-colour);border-radius:7px;background:#111217;box-shadow:0 3px 9px #0009}.city-board-tile img{display:block;width:100%;height:68px;object-fit:cover;background:#08090b}.city-board-tile>div{min-height:32px;padding:4px 5px;background:#f5ecd3;color:#12100d}.city-board-tile strong,.city-board-tile small{display:block}.city-board-tile strong{font-size:10px;line-height:1.08;overflow-wrap:anywhere}.city-board-tile small{margin-top:2px;font-size:8px;font-weight:900;color:#665b4a;text-transform:uppercase}.city-board-tile.locked{filter:saturate(.35);opacity:.72}.city-board-tile.owned{box-shadow:0 0 10px color-mix(in srgb,var(--set-colour) 65%,transparent)}.city-board-tile.owned>div{background:linear-gradient(90deg,#fff1c4,#fff8e8)}.city-board-title{grid-row:1/-1;display:flex;flex-direction:column;justify-content:center;text-align:center}.city-board-title small{color:#f8d777;letter-spacing:2px;font-weight:900}.city-board-title strong{display:block;margin:8px 0 0;font-size:clamp(28px,5vw,64px);line-height:.8;letter-spacing:-2px;text-shadow:0 3px 0 #000,0 0 22px #f7c42b66}.city-board-title strong span{display:block;color:#f2c64f}.city-board-title strong em{display:block;color:#f2f0e9;font-style:normal;font-size:.58em;letter-spacing:1px}.city-board-title p{margin:12px auto 0;padding:5px 8px;border:1px solid #e9c867;border-radius:4px;color:#f7d77f;font-size:10px;font-weight:900;letter-spacing:.5px}.city-board-prize{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:9px;text-align:center;border:1px solid #d5ad52;border-radius:8px;background:linear-gradient(145deg,#33200f,#0f1117)}.city-board-prize span{font-size:clamp(34px,5vw,62px);filter:drop-shadow(0 4px 8px #000)}.city-board-prize b{font-size:14px;line-height:1.05;color:#f5d67b}.city-board-prize small{margin-top:6px;font-size:9px;color:#d8ccb1}.city-board-rewards{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding-top:7px;border-top:1px solid #d5ad5244}.city-board-reward{min-width:0;padding:7px 6px;border-left:3px solid var(--set-colour);background:#080a0f99}.city-board-reward b,.city-board-reward small,.city-board-reward span{display:block}.city-board-reward b{font-size:9px;color:#f5e8c3}.city-board-reward small{font-size:9px;color:#c3b89e}.city-board-reward span{margin-top:2px;color:var(--set-colour);font-size:9px;font-weight:900;overflow-wrap:anywhere}.city-board-details{margin-top:12px}.city-board-details>summary{cursor:pointer;color:#efcf79;font-weight:900}.city-board-route-list{margin-top:8px}.city-board-route-list .city-route{margin-top:8px}.city-board-art-wrap{margin:14px auto 6px;max-width:980px;padding:8px;border:2px solid #c9a354;border-radius:16px;background:#0a0c10;box-shadow:0 12px 34px #000b}.city-board-art{display:block;width:100%;height:auto;border-radius:10px}.city-board-art-hint{margin:8px 5px 2px;color:#bdb5a6;font-size:12px;text-align:center}.city-board-page .city-board-viewport{display:none}
-.city-corners{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:13px;padding:13px;border:1px solid #6d5a31;border-radius:15px;background:#111216}.city-corners h3{grid-column:1/-1;margin:0;color:#f3d477;font-size:16px}.city-corner{min-width:0;padding:9px;border-left:3px solid #5a554c;background:#0b0c0f}.city-corner.unlocked{border-left-color:#6be69a;box-shadow:inset 0 0 12px #6be69a18}.city-corner b,.city-corner small{display:block}.city-corner b{font-size:11px;color:#eee5d0}.city-corner small{margin-top:4px;color:#aaa294;font-size:10px;line-height:1.25}
 @media(max-width:700px){.city-board{min-width:760px}.city-board-tile{min-height:88px}.city-board-tile img{height:56px}.city-board-centre{padding:10px}.city-board-title strong{font-size:38px}.city-board-reward b{font-size:8px}}
-/* Collected stickers stay visible on the live board, but are greyed out and stamped. */
-.city-board-page .city-board-viewport{display:none}.city-board-page .city-board-art-wrap{display:block}.city-board-tile.owned{position:relative;filter:grayscale(1) saturate(.15);opacity:.72}.city-board-tile.owned:after{content:'✓ COLLECTED';position:absolute;inset:0;display:grid;place-items:center;background:#08090bb8;color:#fff3b0;font-size:11px;font-weight:950;letter-spacing:.5px;text-shadow:0 1px 4px #000}.city-board-tile.owned>div{background:linear-gradient(90deg,#b9b19f,#e6dfca);color:#39352c}.city-board-tile.owned small{color:#514b40}.city-reveal-result .city-business{width:min(330px,100%);margin:16px auto;overflow:hidden;border:2px solid #d9b85d;border-radius:16px;background:#0b0c10;box-shadow:0 0 28px #d9b85d45;animation:sticker-pop .55s cubic-bezier(.2,.8,.2,1)}.city-reveal-art{display:block;width:100%;height:auto;aspect-ratio:160/112;object-fit:contain;object-position:center;background:#090a0c;image-rendering:auto}.city-reveal-badge{display:inline-block;margin:10px 0;padding:6px 12px;border:1px solid #f4cf6a;border-radius:99px;color:#ffe28b;background:#ffe28b18;font-weight:900;text-transform:uppercase;letter-spacing:1px}@keyframes sticker-pop{0%{opacity:0;transform:scale(.72) rotate(-4deg)}70%{transform:scale(1.04) rotate(1deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
-.city-run-hero{padding:12px}.city-run-hero strong{font-size:22px}.city-corners{padding:9px;gap:5px}.city-board-art-wrap small{display:block;text-align:center;font-size:11px;color:#bbb}.city-reveal-art{aspect-ratio:auto;max-height:280px;object-fit:contain}.city-reveal-result .city-business{max-width:230px}@media(prefers-reduced-motion:reduce){.city-reveal-result .city-business{animation:none}}
+/* Collected points stay visible on the live board, but are greyed out and stamped. */
 /* VIP After Dark website theme. Membership-card artwork above remains unchanged. */
 body{background:radial-gradient(circle at 50% -10%,#5c441f 0,transparent 30%),radial-gradient(circle at 105% 35%,#2b1d08 0,transparent 38%),linear-gradient(145deg,#030303 0%,#0b0b0c 52%,#171109 100%);color:#fff9e8}
 .card:not(.quick-hub){background:linear-gradient(145deg,#171719,#080809);border-color:#8d7439;border-top-color:#e4c36f;box-shadow:0 22px 70px #000b,0 0 30px #d9ad3b14}
@@ -252,18 +198,15 @@ def order_progress(status: str, fulfillment: str) -> tuple[list[str], int]:
     return steps, stage.get(status, 0)
 
 
+DINER_BRAND = """<div class="diner-brand" aria-label="Casey’s Diner"><strong>CASEY’S</strong><span>DINER</span><p>GOOD FOOD · GREAT TIMES</p></div>"""
+
+
 def page(title: str, content: str) -> str:
-    body_class = (' class="customer-shell"' if 'id="customer-app"' in content else ' class="marketplace-shell"' if 'id="marketplace"' in content else "")
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)}</title><style>{CSS}</style></head><body{body_class}><main class="wrap"><div class="brand"><div class="logo-frame"><img src="/snr-logo.png" alt="Official Snr. Buns logo" width="1254" height="1254"></div><div class="tag">CITY RUN • DELIVERY • VIP</div></div>{content}<footer>SNR Buns • Your account is protected by your password</footer></main></body></html>'''
-
-
-def name_options(names: list[str], selected: str = "") -> str:
-    items = [f'<option value="" disabled{"" if selected else " selected"}>Choose your character name</option>']
-    wanted = normalize_name(selected)
-    for name in sorted(set(names), key=normalize_name):
-        mark = " selected" if normalize_name(name) == wanted else ""
-        items.append(f'<option value="{html.escape(name, quote=True)}"{mark}>{html.escape(name)}</option>')
-    return "".join(items)
+    customer_page = 'id="customer-app"' in content
+    auth_page = 'class="card diner-auth"' in content
+    body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
+    brand_markup = "" if customer_page or auth_page else DINER_BRAND
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#f4ecd9"><style>{CSS}</style><link rel="icon" href="/diner-icon.png"><link rel="apple-touch-icon" href="/diner-icon.png"><link rel="stylesheet" href="/diner.css"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def question_options() -> str:
@@ -278,76 +221,48 @@ def birthday_options() -> tuple[str, str]:
     return months, days
 
 
-def login_page(names: list[str], message: str = "", selected: str = "") -> str:
-    notice = f'<div class="notice">{html.escape(message)}</div>' if message else ""
-    options = name_options(names, selected)
+def login_page(message: str = "", selected: str = "", registering: bool = False) -> str:
+    notice = f'<div class="notice" role="alert">{html.escape(message)}</div>' if message else ""
     questions = question_options()
-    return page("SNR Buns Members Card", f'''
-    <section class="card">
-      <div class="label">SNR Members Card</div>
-      <h1>Manage your SNR card</h1>
-      <p class="muted">Log in, make a new card or reset your password.</p>
-      {notice}
-      <div class="account-choice">
-        <details open>
-          <summary>Log in to my card</summary>
-          <div class="choice-body">
-            <p class="muted">Use your character name and password.</p>
-            <form method="post" action="/login">
-              <select name="name" required>{options}</select>
-              <input type="password" name="password" minlength="10" maxlength="128" autocomplete="current-password" placeholder="Your password" required>
-              <button type="submit">Log In</button>
-            </form>
-          </div>
-        </details>
-        <details>
-          <summary>Create a new SNR card</summary>
-          <div class="choice-body">
-            <p class="muted">Enter your exact in-game name. Your card works immediately.</p>
-            <form method="post" action="/request-access">
-              <input name="name" minlength="2" maxlength="60" autocomplete="username" placeholder="Exact character name" required>
-              <input type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Create password (10+ characters)" required>
-              <input type="password" name="confirm" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Repeat password" required>
-              <select name="security_question" required><option value="" disabled selected>Choose a memorable question</option>{questions}</select>
-              <input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required>
-              <button type="submit">Create My Card</button>
-            </form>
-          </div>
-        </details>
-        <details>
-          <summary>Forgot my password</summary>
-          <div class="choice-body">
-            <p class="muted">Use the memorable answer you chose.</p>
-            <form method="post" action="/reset-password">
-              <select name="name" required>{options}</select>
-              <select name="security_question" required><option value="" disabled selected>Choose your memorable question</option>{questions}</select>
-              <input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required>
-              <input type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Create new password" required>
-              <input type="password" name="confirm" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Repeat new password" required>
-              <button type="submit">Reset Password</button>
-            </form>
-          </div>
-        </details>
-      </div>
-      <details class="section-drawer compact-info">
-        <summary>Membership levels</summary><div class="drawer-body">
-        <div class="label">👑 SNR Membership Levels</div>
-        <p><strong>Regular</strong> from your first purchase<br>
-        <strong>🥉 Bronze</strong> at 10 purchases — £90 delivery<br>
-        <strong>🥈 Silver</strong> at 25 purchases — £75 delivery<br>
-        <strong>🥇 Gold</strong> at 50 purchases — +1 City Run sticker and £50 delivery<br>
-        <strong>💎 Platinum</strong> at 100 purchases — +1 City Run sticker and £25 delivery<br>
-        <strong>👑 SNR VIP</strong> at 200 purchases — +2 City Run stickers and free delivery</p>
-        <p class="muted">Membership upgrades automatically. Log in to see your current level and progress.</p>
-        </div>
-      </details>
-    </section>''')
+    username = html.escape(selected, quote=True)
+    if registering:
+        fields = f'''<form method="post" action="/request-access">
+          <label for="username">Username</label><input id="username" name="name" minlength="2" maxlength="60" value="{username}" autocomplete="username" placeholder="Exact character name" required>
+          <label for="password">Password</label><input id="password" type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="At least 10 characters" required>
+          <label for="confirm">Confirm password</label><input id="confirm" type="password" name="confirm" minlength="10" maxlength="128" autocomplete="new-password" required>
+          <label for="question">Memorable question</label><select id="question" name="security_question" required><option value="" disabled selected>Choose a question</option>{questions}</select>
+          <label for="answer">Memorable answer</label><input id="answer" type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" required>
+          <button type="submit">Register</button></form>'''
+    else:
+        fields = f'''<form method="post" action="/login">
+          <label for="username">Username</label><input id="username" name="name" maxlength="60" value="{username}" autocomplete="username" placeholder="Enter username" required>
+          <label for="password">Password</label><input id="password" type="password" name="password" maxlength="128" autocomplete="current-password" placeholder="Enter password" required>
+          <button type="submit">Log in</button></form>
+          <details class="diner-recovery"><summary>Forgot your password?</summary>
+          <form method="post" action="/reset-password">
+            <input name="name" aria-label="Username" autocomplete="username" placeholder="Exact character name" required>
+            <select name="security_question" aria-label="Memorable question" required><option value="" disabled selected>Choose your memorable question</option>{questions}</select>
+            <input type="password" name="security_answer" aria-label="Memorable answer" minlength="3" maxlength="80" placeholder="Memorable answer" required>
+            <input type="password" name="password" aria-label="New password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="New password" required>
+            <input type="password" name="confirm" aria-label="Confirm new password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Repeat new password" required>
+            <button type="submit">Reset password</button>
+          </form></details>'''
+    login_current = ' aria-current="page"' if not registering else ''
+    register_current = ' aria-current="page"' if registering else ''
+    return page("Register" if registering else "Log in", f'''
+      <section class="card diner-auth">{DINER_BRAND}
+        <nav class="diner-auth-tabs" aria-label="Account access">
+          <a href="/login"{login_current}>Login</a><a href="/login?tab=register"{register_current}>Register</a>
+        </nav>{notice}{fields}
+        <a class="diner-home-link" href="/home">← Return to home page</a>
+        <p class="diner-welcome">Welcome to Casey’s Diner</p>
+      </section>''')
 
 
 def staff_reset_page(name: str, code: str, message: str = "") -> str:
     """One-use password form created from the private owner Discord control."""
     notice = f'<div class="notice">{html.escape(message)}</div>' if message else ""
-    return page("Reset SNR Password", f'''
+    return page("Reset Casey’s Diner Password", f'''
     <section class="card">
       <div class="label">Secure account recovery</div>
       <h1>Choose a new password</h1>
@@ -360,7 +275,7 @@ def staff_reset_page(name: str, code: str, message: str = "") -> str:
         <input type="password" name="confirm" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Repeat new password" required>
         <button type="submit">Save My New Password</button>
       </form>
-      <div class="notice">SNR staff cannot see your new password.</div>
+      <div class="notice">diner staff cannot see your new password.</div>
     </section>''')
 
 
@@ -405,9 +320,9 @@ def rating_popup(customer: dict, orders: DeliveryStore, form_token: str) -> str:
         ("driver_behaviour", "Driver behaviour"), ("missing_items", "Missing items"),
         ("other", "Other")))
     support = orders.support_for_order(latest["id"])
-    help_box = (f'<div class="notice">Your order problem has been sent to SNR staff.</div>' if support else
-                f'''<details class="compact-info"><summary>Something wrong with the order?</summary><form class="problem-form" method="post" action="/support"><input type="hidden" name="support_request_key" value="{html.escape(form_token, quote=True)}"><input type="hidden" name="order_id" value="{int(latest["id"])}"><select name="issue_type" required><option value="" disabled selected>Choose the problem</option>{issues}</select><input name="details" maxlength="250" placeholder="Tell us briefly what happened" required><button type="submit">Send Problem to SNR Staff</button></form></details>''')
-    return f'''<div class="rating-overlay" id="rating-popup" role="dialog" aria-modal="true" aria-labelledby="rating-title"><div class="rating-popup"><div class="label">✅ ORDER #{int(latest["id"])} COMPLETE</div><h2 id="rating-title">How was your order?</h2><p>Rate your {subject} with <strong>{staff_name}</strong>.</p><form method="post" action="/review"><input type="hidden" name="review_request_key" value="{html.escape(form_token, quote=True)}"><input type="hidden" name="order_id" value="{int(latest["id"])}"><div class="rating-options" aria-label="Choose a rating from 1 to 5 stars">{star_buttons}</div><div class="low-rating-reason" id="low-rating-reason"><label><strong>What went wrong?</strong><select name="issue_category"><option value="" selected>Choose a reason</option>{issues}</select></label><p class="muted">A 1–2 star rating alerts SNR management so we can help.</p></div><input type="text" name="comment" maxlength="250" placeholder="Optional short review" aria-label="Optional review"><button type="submit">Send My Rating</button><button class="later" id="rating-later" type="button">Maybe later</button></form>{help_box}</div></div>'''
+    help_box = (f'<div class="notice">Your order problem has been sent to diner staff.</div>' if support else
+                f'''<details class="compact-info"><summary>Something wrong with the order?</summary><form class="problem-form" method="post" action="/support"><input type="hidden" name="support_request_key" value="{html.escape(form_token, quote=True)}"><input type="hidden" name="order_id" value="{int(latest["id"])}"><select name="issue_type" required><option value="" disabled selected>Choose the problem</option>{issues}</select><input name="details" maxlength="250" placeholder="Tell us briefly what happened" required><button type="submit">Send Problem to Diner Staff</button></form></details>''')
+    return f'''<div class="rating-overlay" id="rating-popup" role="dialog" aria-modal="true" aria-labelledby="rating-title"><div class="rating-popup"><div class="label">✅ ORDER #{int(latest["id"])} COMPLETE</div><h2 id="rating-title">How was your order?</h2><p>Rate your {subject} with <strong>{staff_name}</strong>.</p><form method="post" action="/review"><input type="hidden" name="review_request_key" value="{html.escape(form_token, quote=True)}"><input type="hidden" name="order_id" value="{int(latest["id"])}"><div class="rating-options" aria-label="Choose a rating from 1 to 5 stars">{star_buttons}</div><div class="low-rating-reason" id="low-rating-reason"><label><strong>What went wrong?</strong><select name="issue_category"><option value="" selected>Choose a reason</option>{issues}</select></label><p class="muted">A 1–2 star rating alerts diner management so we can help.</p></div><input type="text" name="comment" maxlength="250" placeholder="Optional short review" aria-label="Optional review"><button type="submit">Send My Rating</button><button class="later" id="rating-later" type="button">Maybe later</button></form>{help_box}</div></div>'''
 
 
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
@@ -421,9 +336,9 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
         "accepted": "Accepted — your order is being prepared",
         "on_way": "Your driver is on the way",
         "arrived": "Your driver has arrived and is waiting outside",
-        "ready_for_pickup": "Your order is ready for collection at SNR Buns",
+        "ready_for_pickup": "Your order is ready for collection at Casey’s Diner",
         "processing": "Payment is being confirmed",
-        "paid": "Delivered, paid and City Run stickers added",
+        "paid": "Delivered, paid and loyalty points added",
         "cancelled": "Cancelled",
         "wasted_journey": "Wasted journey — £500 delivery fee owed",
     }
@@ -432,7 +347,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
     for row in rows:
         pickup_row = (row.get("fulfillment_type") or "delivery") == "pickup"
         instore_row = row.get("fulfillment_type") == "instore"
-        row_labels = dict(labels, paid="Served in store, paid and City Run stickers added", pending="Awaiting counter payment") if instore_row else labels
+        row_labels = dict(labels, paid="Served in store, paid and loyalty points added", pending="Awaiting counter payment") if instore_row else labels
         description = (f'{"💳 In Store" if instore_row else "🛍️ Pickup" if pickup_row else "🚗 Delivery"} #{row["id"]}: '
                        f'<strong class="status-{"pending" if row["status"] in ACTIVE_ORDER_STATUSES else row["status"]}">'
                        f'{row_labels.get(row["status"], row["status"])}</strong><br>'
@@ -453,10 +368,10 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                 review_html = f'<div class="review-box reviewed">Your {subject} rating: <span class="stars">{stars}</span>{comment}</div>'
             support = orders.support_for_order(row["id"])
             if support:
-                state = "resolved" if support["status"] == "resolved" else "sent to SNR staff"
+                state = "resolved" if support["status"] == "resolved" else "sent to diner staff"
                 support_html = f'<div class="review-box reviewed">Order problem: {state}</div>'
             else:
-                support_html = f'''<details class="compact-info"><summary>Report a problem</summary><form class="problem-form" method="post" action="/support"><input type="hidden" name="support_request_key" value="{html.escape(form_token, quote=True)}"><input type="hidden" name="order_id" value="{int(row["id"])}"><select name="issue_type" required><option value="" disabled selected>Choose the problem</option><option value="food_quality">Food quality</option><option value="delivery_time">Delivery time</option><option value="driver_behaviour">Driver behaviour</option><option value="missing_items">Missing items</option><option value="other">Other</option></select><input name="details" maxlength="250" placeholder="Tell us briefly what happened" required><button type="submit">Send to SNR Staff</button></form></details>'''
+                support_html = f'''<details class="compact-info"><summary>Report a problem</summary><form class="problem-form" method="post" action="/support"><input type="hidden" name="support_request_key" value="{html.escape(form_token, quote=True)}"><input type="hidden" name="order_id" value="{int(row["id"])}"><select name="issue_type" required><option value="" disabled selected>Choose the problem</option><option value="food_quality">Food quality</option><option value="delivery_time">Delivery time</option><option value="driver_behaviour">Driver behaviour</option><option value="missing_items">Missing items</option><option value="other">Other</option></select><input name="details" maxlength="250" placeholder="Tell us briefly what happened" required><button type="submit">Send to Diner Staff</button></form></details>'''
         recent_parts.append(f'<div class="reorder-row"><div>{description}{review_html}{support_html}</div>{reorder}</div>')
     recent = ''.join(recent_parts)
     if active:
@@ -489,25 +404,25 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
             f'{html.escape(active["deal_name"])}<br>Food subtotal: £{subtotal:,}'
             f'{discount_line}{birthday_line}{voucher_line}<br>{charge_label}: {"FREE" if delivery_fee == 0 else f"£{delivery_fee:,}"}'
             f'<br><strong>Total owed: £{int(active["price"]):,}</strong><br>'
-            f'{"At the SNR Buns counter" if instore else "Collection: SNR Buns" if pickup else "Delivery location: " + html.escape(active["postal"])}'
+            f'{"At the Casey’s Diner counter" if instore else "Collection: Casey’s Diner" if pickup else "Delivery location: " + html.escape(active["postal"])}'
             f'{driver}{note}</div><div id="status-toast" role="status"></div><script src="/delivery.js" defer></script>'
         )
     elif fee:
-        order_form = f'''<div class="debt-warning"><strong>⚠️ £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee from delivery order #{int(fee["order_id"])}.<br><br>New deliveries are unavailable until SNR staff mark this fee as paid or waived.</div>'''
+        order_form = f'''<div class="debt-warning"><strong>⚠️ £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee from delivery order #{int(fee["order_id"])}.<br><br>New deliveries are unavailable until diner staff mark this fee as paid or waived.</div>'''
     else:
         choices = "".join(
-            f'''<div class="deal-box"><strong>{html.escape(deal.name)}</strong><span>{html.escape(deal.item_summary)}</span><span>{deal.loyalty_points} City Run sticker(s)</span><span class="price">£{deal.price:,} each</span><label class="quantity">Amount <input class="deal-qty" type="number" name="qty_{deal.key}" value="0" min="0" max="10" step="1" data-price="{deal.price}" aria-label="Amount of {html.escape(deal.name, quote=True)}"></label></div>'''
+            f'''<div class="deal-box"><strong>{html.escape(deal.name)}</strong><span>{html.escape(deal.item_summary)}</span><span>{deal.loyalty_points} loyalty point(s)</span><span class="price">£{deal.price:,} each</span><label class="quantity">Amount <input class="deal-qty" type="number" name="qty_{deal.key}" value="0" min="0" max="10" step="1" data-price="{deal.price}" aria-label="Amount of {html.escape(deal.name, quote=True)}"></label></div>'''
             for deal in DEALS.values())
         if orders.configured():
             delivery_fee = int(customer["membership"]["delivery_fee"])
-            fee_text = "FREE — SNR VIP benefit" if delivery_fee == 0 else f"£{delivery_fee:,}"
+            fee_text = "FREE — Diner VIP benefit" if delivery_fee == 0 else f"£{delivery_fee:,}"
             drivers = shifts.drivers_available()
             delivery_open = service["mode"] not in ("pickup_only", "delivery_paused", "closed")
-            mode_options = ('<option value="delivery" selected>🚗 Delivery</option><option value="pickup">🛍️ Click &amp; Collect from SNR Buns</option>'
+            mode_options = ('<option value="delivery" selected>🚗 Delivery</option><option value="pickup">🛍️ Click &amp; Collect from Casey’s Diner</option>'
                             if drivers and delivery_open else
-                            '<option value="pickup" selected>🛍️ Click &amp; Collect from SNR Buns</option><option value="delivery" disabled>🚗 Delivery — unavailable</option>')
+                            '<option value="pickup" selected>🛍️ Click &amp; Collect from Casey’s Diner</option><option value="delivery" disabled>🚗 Delivery — unavailable</option>')
             if service["mode"] == "closed":
-                availability = '<div class="debt-warning"><strong>🔴 SNR Buns is currently closed.</strong><br>Please check again when service reopens.</div>'
+                availability = '<div class="debt-warning"><strong>🔴 Casey’s Diner is currently closed.</strong><br>Please check again when service reopens.</div>'
             elif service["mode"] in ("pickup_only", "delivery_paused"):
                 availability = '<div class="notice"><strong>🛍️ Deliveries are paused.</strong><br>Pickup ordering is still open.</div>'
             elif service["mode"] == "busy":
@@ -524,13 +439,13 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                               if checkout_vouchers else "")
             order_form = (availability if service["mode"] == "closed" else f'''{availability}{birthday_notice}<div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label><div class="deal-list">{choices}</div><div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br>Total before discounts: <span id="delivery-total">£{delivery_fee if drivers and delivery_open else 0:,}</span></div><input name="discount_code" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if drivers and delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
         else:
-            order_form = f'<div class="deal-list">{choices}</div><div class="notice">Online delivery is being set up. Please contact SNR Buns for now.</div>'
-    return f'''<section class="app-page delivery" id="delivery"><h2 class="app-page-title">🍔 Click &amp; Collect or Delivery</h2><div class="drawer-body"><p class="muted">Choose your meals and quantities, then collect from SNR Buns or have them delivered.</p>{order_form}<details class="compact-info"><summary>Previous orders</summary><div class="history">{recent or '<p class="muted">No orders yet.</p>'}</div></details></div></section>'''
+            order_form = f'<div class="deal-list">{choices}</div><div class="notice">Online delivery is being set up. Please contact Casey’s Diner for now.</div>'
+    return f'''<section class="app-page delivery" id="delivery"><h2 class="app-page-title">🍔 Click &amp; Collect or Delivery</h2><div class="drawer-body"><p class="muted">Choose your meals and quantities, then collect from Casey’s Diner or have them delivered.</p>{order_form}<details class="compact-info"><summary>Previous orders</summary><div class="history">{recent or '<p class="muted">No orders yet.</p>'}</div></details></div></section>'''
 
 
 def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str:
     raffle = raffles.current()
-    heading = '<h2 class="app-page-title">🎟️ SNR Raffle</h2>'
+    heading = '<h2 class="app-page-title">🎟️ Diner Raffle</h2>'
     if not raffle:
         return f'<section class="app-page">{heading}<div class="drawer-body"><div class="notice">There is no raffle running right now. Check back soon.</div></div></section>'
     title, prize = html.escape(raffle["title"]), html.escape(raffle["prize"])
@@ -559,7 +474,7 @@ def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str
     if raffle["status"] == "closed":
         action = '<div class="notice"><strong>Entries are closed.</strong><br>The winning number will be drawn soon.</div>'
     elif not raffles.configured():
-        action = '<div class="notice">Raffle alerts are being set up. Please ask SNR staff.</div>'
+        action = '<div class="notice">Raffle alerts are being set up. Please ask diner staff.</div>'
     elif remaining == 0:
         action = '<div class="notice">You have reached the limit of 10 numbers in this raffle.</div>'
     else:
@@ -567,7 +482,7 @@ def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str
     if raffle["status"] != "open" or remaining == 0:
         action = f'<div class="raffle-numbers">{"".join(cells)}</div>' + action
     status_text = "OPEN — choose your numbers" if raffle["status"] == "open" else "CLOSED — draw coming soon"
-    return f'''<section class="app-page">{heading}<div class="drawer-body" data-raffle-id="{int(raffle["id"])}" data-raffle-status="{raffle["status"]}" data-raffle-confirmed="{int(raffle["confirmed_numbers"])}"><div class="raffle-hero"><div class="label">{status_text}</div><h3>{title}</h3><p><strong>Prize: {prize}</strong><br>£{int(raffle["entry_price"]):,} per number • choose up to 10</p></div><div class="raffle-stats"><div><strong>{int(raffle["confirmed_numbers"])}</strong><br>Paid</div><div><strong>{int(raffle["pending_numbers"])}</strong><br>Reserved</div><div><strong>{int(raffle["available_numbers"])}</strong><br>Available</div></div><p><strong>My numbers:</strong> {mine_text}</p><div class="raffle-legend"><span>🟢 Your paid number</span><span>🟠 Awaiting payment</span><span>⬛ Unavailable</span></div>{action}<div class="notice"><strong>How it works</strong><br>Your chosen numbers are reserved immediately. Pay SNR staff in-store, then staff will confirm your payment. Only confirmed paid numbers enter the draw.</div><script src="/raffle.js" defer></script></div></section>'''
+    return f'''<section class="app-page">{heading}<div class="drawer-body" data-raffle-id="{int(raffle["id"])}" data-raffle-status="{raffle["status"]}" data-raffle-confirmed="{int(raffle["confirmed_numbers"])}"><div class="raffle-hero"><div class="label">{status_text}</div><h3>{title}</h3><p><strong>Prize: {prize}</strong><br>£{int(raffle["entry_price"]):,} per number • choose up to 10</p></div><div class="raffle-stats"><div><strong>{int(raffle["confirmed_numbers"])}</strong><br>Paid</div><div><strong>{int(raffle["pending_numbers"])}</strong><br>Reserved</div><div><strong>{int(raffle["available_numbers"])}</strong><br>Available</div></div><p><strong>My numbers:</strong> {mine_text}</p><div class="raffle-legend"><span>🟢 Your paid number</span><span>🟠 Awaiting payment</span><span>⬛ Unavailable</span></div>{action}<div class="notice"><strong>How it works</strong><br>Your chosen numbers are reserved immediately. Pay diner staff in-store, then staff will confirm your payment. Only confirmed paid numbers enter the draw.</div><script src="/raffle.js" defer></script></div></section>'''
 
 
 def membership_gallery(current: str) -> str:
@@ -576,11 +491,11 @@ def membership_gallery(current: str) -> str:
     tiles = []
     for index, (name, level) in enumerate(VIP_LEVELS.items()):
         light, dark = colours[index]
-        ink = "#f7e1a6" if name in ("Regular", "SNR VIP") else "#181818"
+        ink = "#f7e1a6" if name in ("Regular", "Diner VIP") else "#181818"
         active = name == current
-        art = f'''<svg viewBox="0 0 320 196" role="img" aria-label="{html.escape(name)} premium membership card"><defs><linearGradient id="tier-{index}" x2="1" y2="1"><stop stop-color="{light}"/><stop offset=".48" stop-color="{dark}"/><stop offset="1" stop-color="#050507"/></linearGradient><linearGradient id="metal-{index}" x2="1" y2="1"><stop stop-color="#fff5bd"/><stop offset=".45" stop-color="#b98a2e"/><stop offset="1" stop-color="#f3da84"/></linearGradient></defs><rect x="1" y="1" width="318" height="194" rx="19" fill="url(#tier-{index})" stroke="#dbc38a"/><path d="M-20 165C70 95 190 58 345 62" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="46"/><path d="M105 0L320 165M180 0L320 100" stroke="#ffffff" stroke-opacity=".07" stroke-width="18"/><text x="22" y="30" fill="{ink}" font-family="Arial,sans-serif" font-size="14" font-weight="bold" letter-spacing="2">SNR BUNS</text><text x="298" y="29" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="9" font-weight="bold">{html.escape(name).upper()}</text><rect x="23" y="52" width="40" height="31" rx="6" fill="url(#metal-{index})" stroke="#8c6c27"/><path d="M36 52v31m14-31v31M23 67h40" stroke="#8c6c27"/><path d="M75 61q12 7 0 14m7-18q19 11 0 22" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="round"/><text x="22" y="114" fill="{ink}" font-family="monospace" font-size="14" letter-spacing="2.5">••••  ••••  ••••  SNR</text><text x="22" y="142" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBERSHIP LEVEL</text><text x="22" y="160" fill="{ink}" font-family="Arial,sans-serif" font-size="17" font-weight="bold">{html.escape(name).upper()}</text><text x="298" y="172" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="14" font-style="italic" font-weight="bold">SNR ELITE</text><text x="22" y="180" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBER CARD</text></svg>'''
+        art = f'''<svg viewBox="0 0 320 196" role="img" aria-label="{html.escape(name)} premium membership card"><defs><linearGradient id="tier-{index}" x2="1" y2="1"><stop stop-color="{light}"/><stop offset=".48" stop-color="{dark}"/><stop offset="1" stop-color="#050507"/></linearGradient><linearGradient id="metal-{index}" x2="1" y2="1"><stop stop-color="#fff5bd"/><stop offset=".45" stop-color="#b98a2e"/><stop offset="1" stop-color="#f3da84"/></linearGradient></defs><rect x="1" y="1" width="318" height="194" rx="19" fill="url(#tier-{index})" stroke="#dbc38a"/><path d="M-20 165C70 95 190 58 345 62" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="46"/><path d="M105 0L320 165M180 0L320 100" stroke="#ffffff" stroke-opacity=".07" stroke-width="18"/><text x="22" y="30" fill="{ink}" font-family="Arial,sans-serif" font-size="14" font-weight="bold" letter-spacing="2">CASEY’S DINER</text><text x="298" y="29" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="9" font-weight="bold">{html.escape(name).upper()}</text><rect x="23" y="52" width="40" height="31" rx="6" fill="url(#metal-{index})" stroke="#8c6c27"/><path d="M36 52v31m14-31v31M23 67h40" stroke="#8c6c27"/><path d="M75 61q12 7 0 14m7-18q19 11 0 22" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="round"/><text x="22" y="114" fill="{ink}" font-family="monospace" font-size="14" letter-spacing="2.5">••••  ••••  ••••  DINER</text><text x="22" y="142" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBERSHIP LEVEL</text><text x="22" y="160" fill="{ink}" font-family="Arial,sans-serif" font-size="17" font-weight="bold">{html.escape(name).upper()}</text><text x="298" y="172" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="14" font-style="italic" font-weight="bold">DINER CLUB</text><text x="22" y="180" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBER CARD</text></svg>'''
         fee = "Free delivery" if not level["delivery_fee"] else f'£{level["delivery_fee"]} delivery'
-        tiles.append(f'''<article class="tier-tile {'tier-current' if active else ''}">{art}<h3>{html.escape(name)} {'— Your level' if active else ''}</h3><p>{level["minimum_sales"]}+ purchases</p><ul><li>{level["bonus_points"]} extra City Run sticker(s) per meal deal</li><li>{fee}</li></ul></article>''')
+        tiles.append(f'''<article class="tier-tile {'tier-current' if active else ''}">{art}<h3>{html.escape(name)} {'— Your level' if active else ''}</h3><p>{level["minimum_sales"]}+ purchases</p><ul><li>{level["bonus_points"]} extra loyalty point(s) per meal deal</li><li>{fee}</li></ul></article>''')
     return '<section class="membership-gallery"><h2>All membership cards</h2><p>Swipe to compare all six levels. Bonuses are added to each meal deal’s normal rewards. Click &amp; Collect is free at every level.</p><div class="tier-cards">' + ''.join(tiles) + '</div></section>'
 
 
@@ -592,7 +507,7 @@ def leaderboard_section(board: dict) -> str:
     ) or '<li class="leader-empty">Make the first purchase this month and take the crown!</li>'
     own = board.get("own")
     if own and own.get("excluded"):
-        chase = "Your account is not taking part in this month’s customer chase. Your City Run stickers and membership still work normally."
+        chase = "Your account is not taking part in this month’s customer chase. Your loyalty points and membership still work normally."
     elif own and int(own["rank"]) == 1:
         chase = "👑 You are leading! Keep your crown until the month ends."
     elif own and int(own["gap_to_next"]) > 0:
@@ -600,57 +515,17 @@ def leaderboard_section(board: dict) -> str:
                  f'''Another <strong>£{int(own["gap_to_next"]):,}</strong> takes the next position.''')
     else:
         chase = "Your next completed purchase starts your climb."
-    return f'''<section class="monthly-leaderboard"><header><span><small>MONTHLY CUSTOMER CHASE</small><strong>🏆 SNR Champions</strong></span><b>{int(board['days_left'])} days left</b></header><div class="leader-prize"><strong>🎁 Monthly Giveaway</strong><span>The #1 spender at month end becomes SNR Champion and wins the monthly giveaway.</span></div><ol>{rows}</ol><p class="leader-own">{chase}</p><small class="leader-rules">Confirmed purchases only • cancelled and voided sales do not count • resets every calendar month</small></section>'''
-
-
-def city_run_section(customer: dict, city_run: CityRunStore, reveal_token: str) -> str:
-    board = city_run.customer_board(customer["customer_key"])
-    campaign = board.get("campaign") or {}
-    if not campaign or campaign.get("status") == "draft":
-        return '''<section class="app-page"><h2 class="app-page-title">SNR City Run</h2><div class="drawer-body"><div class="city-draft"><h2>City Run is being prepared</h2><p>Your existing sticker balance is protected. It will become digital business reveals when the season opens.</p></div></div></section>'''
-    routes = []
-    board_items = []
-    for route in board["collections"]:
-        cards = []
-        for item in route["items"]:
-            state = "owned" if item["owned"] else "locked"
-            status = (f'{int(item["copies"])} collected' if item["owned"] else "Not collected")
-            board_items.append((item, route))
-            cards.append(f'''<article class="city-business {state}" style="--set-colour:{html.escape(route['colour'], quote=True)}"><div class="city-business-art"><img src="/city-art/{html.escape(item['key'], quote=True)}.svg?v=individual-art-2" loading="lazy" alt=""></div><div class="city-business-copy"><strong>{html.escape(item['name'])}</strong><small>{html.escape(status)}</small></div></article>''')
-        reward = route.get("reward") or {}
-        claim = route.get("claim") or {}
-        if claim and claim.get("status") != "cancelled":
-            reward_action = f'''<div class="notice"><strong>{html.escape(reward.get('reward_name') or route['name'])}</strong><br>Claim status: {html.escape(str(claim['status']).replace('_', ' ').title())}</div>'''
-        elif route["complete"] and reward and campaign.get("status") in ("active", "paused"):
-            reward_action = f'''<form method="post" action="/city-run-claim"><input type="hidden" name="city_run_request_key" value="{html.escape(reveal_token, quote=True)}"><input type="hidden" name="reward_key" value="{html.escape(route['key'], quote=True)}"><button type="submit">Claim {html.escape(reward['reward_name'])}</button></form>'''
-        elif reward:
-            reward_action = f'''<p class="muted">Complete this route to unlock: <strong>{html.escape(reward['reward_name'])}</strong></p>'''
-        else:
-            reward_action = ""
-        routes.append(f'''<details class="city-route"><summary><strong>{html.escape(route['name'])}</strong><span>{int(route['collected'])}/{int(route['total'])}{' ✓' if route['complete'] else ''}</span></summary><div class="city-business-grid">{''.join(cards)}</div><div class="city-route-reward">{reward_action}</div></details>''')
-    grand = board.get("grand_reward") or {}
-    grand_claim = board.get("grand_claim") or {}
-    if grand_claim and grand_claim.get("status") != "cancelled":
-        grand_action = f'''<div class="notice">Grand-prize claim: <strong>{html.escape(str(grand_claim['status']).title())}</strong></div>'''
-    elif board.get("grand_complete") and grand and campaign.get("status") in ("active", "paused"):
-        grand_action = f'''<form method="post" action="/city-run-claim"><input type="hidden" name="city_run_request_key" value="{html.escape(reveal_token, quote=True)}"><input type="hidden" name="reward_key" value="grand"><button type="submit">Claim the Grand-Prize Vehicle</button></form>'''
-    else:
-        grand_action = '<p class="muted">Collect all 38 businesses to unlock the grand-prize vehicle.</p>'
-    board_art = poster_markup(item['key'] for item, _ in board_items if item['owned'])
-    corners = ''.join(f'''<div class="city-corner {'unlocked' if corner['unlocked'] else ''}"><b>{'✓' if corner['unlocked'] else '○'} {html.escape(corner['name'])}</b><small>{html.escape(corner['description'])}</small></div>''' for corner in board.get('corners', []))
-    overview = dashboard(board, reveal_token)
-    return f'''<section class="app-page city-board-page"><h2 class="app-page-title">SNR City Run</h2><div class="drawer-body"><section id="city-board-top" aria-label="Collection board">{board_art}</section>{overview}<details class="city-board-details"><summary>Board milestones &amp; grand prize</summary><section class="city-corners">{corners}</section><div class="city-grand">{grand_action}</div></details><details class="city-board-details" id="city-collection-details"><summary>View route rewards and live collection details</summary><div class="city-board-route-list">{''.join(routes)}</div></details></div></section>'''
+    return f'''<section class="monthly-leaderboard"><header><span><small>MONTHLY CUSTOMER CHASE</small><strong>🏆 Diner Champions</strong></span><b>{int(board['days_left'])} days left</b></header><div class="leader-prize"><strong>🎁 Monthly Giveaway</strong><span>The #1 spender at month end becomes Diner Champion and wins the monthly giveaway.</span></div><ol>{rows}</ol><p class="leader-own">{chase}</p><small class="leader-rules">Confirmed purchases only • cancelled and voided sales do not count • resets every calendar month</small></section>'''
 
 
 def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shifts: StaffShifts,
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
-                  city_run: CityRunStore,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
-                  service_token: str, city_run_token: str) -> str:
-    recent = "".join(f'<div class="sale"><div><strong>{html.escape(str(s["deal_name"]))}</strong><br><small>{_sale_date(s["created_at"])}</small></div><span>+{int(s["loyalty_points"])} sticker(s)</span></div>' for s in customer.get("recent_sales", [])) or '<div class="notice">No recent visits to show.</div>'
+                  service_token: str) -> str:
+    recent = "".join(f'<div class="sale"><div><strong>{html.escape(str(s["deal_name"]))}</strong><br><small>{_sale_date(s["created_at"])}</small></div><span>+{int(s["loyalty_points"])} point(s)</span></div>' for s in customer.get("recent_sales", [])) or '<div class="notice">No recent visits to show.</div>'
     recovery = '' if accounts.has_security(customer['customer_key']) else f'''<section class="notice"><strong>Protect your password recovery</strong><p>This older account needs a memorable question. Set it now so you can reset your own password later.</p><form method="post" action="/set-security"><input type="hidden" name="security_request_key" value="{html.escape(security_token, quote=True)}"><select name="security_question" required><option value="" disabled selected>Choose a memorable question</option>{question_options()}</select><input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required><button type="submit">Save Memorable Answer</button></form></section>'''
     fee = orders.outstanding_fee(customer["customer_key"])
-    debt = (f'''<div class="debt-warning"><strong>⚠️ DELIVERY ACCOUNT: £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee. Please speak to SNR staff. New delivery orders are blocked until it is paid or waived.</div>'''
+    debt = (f'''<div class="debt-warning"><strong>⚠️ DELIVERY ACCOUNT: £{int(fee["amount"]):,} OWED</strong><br>Wasted Journey fee. Please speak to diner staff. New delivery orders are blocked until it is paid or waived.</div>'''
             if fee else '')
     membership = customer["membership"]
     card_suffix = f'{int(hashlib.sha256(customer["customer_key"].encode()).hexdigest()[-8:], 16) % 10000:04d}'
@@ -659,11 +534,11 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
                  if membership["next_level"] else '<p class="muted">You have reached your current highest membership level.</p>')
     delivery_benefit = ("FREE delivery" if int(membership["delivery_fee"]) == 0
                         else f'£{int(membership["delivery_fee"]):,} delivery')
-    vip = f'''<div class="stat vip-card"><div class="label">SNR Customer Membership</div><div class="num">{membership["emoji"]} {html.escape(membership["name"])}</div><p class="vip-benefits">Every purchase earns the normal rewards <strong>plus {membership["bonus_points"]} City Run sticker(s)</strong>.<br>Delivery benefit: <strong>{delivery_benefit}</strong>.</p>{next_text}<small>Regular 0+ • Bronze 10+ • Silver 25+ • Gold 50+ • Platinum 100+ • SNR VIP 200+</small></div>'''
+    vip = f'''<div class="stat vip-card"><div class="label">Diner Membership</div><div class="num">{membership["emoji"]} {html.escape(membership["name"])}</div><p class="vip-benefits">Every purchase earns the normal rewards <strong>plus {membership["bonus_points"]} bonus point(s)</strong>.<br>Delivery benefit: <strong>{delivery_benefit}</strong>.</p>{next_text}<small>Regular 0+ • Bronze 10+ • Silver 25+ • Gold 50+ • Platinum 100+ • Diner VIP 200+</small></div>'''
     recovery = debt + recovery
     birthday = orders.birthday_status(customer["customer_key"])
     if birthday["saved"]:
-        birthday_box = ('<div class="notice"><strong>🎂 Birthday saved</strong><br>Birthday rewards are currently paused by SNR Buns.</div>'
+        birthday_box = ('<div class="notice"><strong>🎂 Birthday saved</strong><br>Birthday rewards are currently paused by Casey’s Diner.</div>'
                         if not birthday["active"] else
                         f'<div class="notice"><strong>🎂 Happy Birthday!</strong><br>Your {html.escape(birthday["reward"])} reward is ready in the Order page.</div>'
                         if birthday["eligible"] else
@@ -673,7 +548,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         birthday_box = f'''<details class="section-drawer compact-info"><summary>🎂 Add my birthday reward</summary><div class="drawer-body"><p>Save your birthday day and month once. For security, rewards activate seven days after it is saved.</p><form method="post" action="/birthday"><input type="hidden" name="birthday_request_key" value="{html.escape(security_token, quote=True)}"><select name="birthday_day" required><option value="" disabled selected>Day</option>{days}</select><select name="birthday_month" required><option value="" disabled selected>Month</option>{months}</select><button type="submit">Save Birthday</button></form></div></details>'''
     review_popup = rating_popup(customer, orders, order_token)
     announcement = orders.customer_announcement()
-    banner_labels = {"info": "SNR Update", "promo": "Special Offer", "urgent": "Important Notice"}
+    banner_labels = {"info": "Diner Update", "promo": "Special Offer", "urgent": "Important Notice"}
     banner_style = announcement.get("style") if announcement.get("style") in banner_labels else "info"
     banner_hidden = "" if announcement.get("active") else " hidden"
     banner = (f'<aside id="customer-announcement" class="customer-banner banner-{banner_style}"{banner_hidden}>'
@@ -690,14 +565,23 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     else:
         service_text, service_class = "DELIVERY OPEN", "quick-open"
     points = int(customer["loyalty_points"])
-    city_board = city_run.customer_board(customer["customer_key"])
-    city_reveals = int(city_board.get("available_reveals") or 0)
-    city_unique = int(city_board.get("unique_collected") or 0)
-    progress = min(city_unique, 38)
-    city_run_live = (city_board.get("campaign") or {}).get("status") in ("active", "paused")
-    if city_run_live:
-        points = city_reveals
-    reward_title = f"{city_reveals} sticker{'s' if city_reveals != 1 else ''} ready" if city_reveals else "Earn stickers from meals"
+    reward_options = "".join(
+        f'<option value="{html.escape(row["code"], quote=True)}"'
+        f'{" disabled" if int(row["points_cost"]) > points else ""}>'
+        f'{html.escape(row["name"])} · {int(row["points_cost"])} points</option>'
+        for row in services.catalog()
+    )
+    reward_form = (f"""<form method="post" action="/reward-choice">
+        <input type="hidden" name="service_request_key" value="{html.escape(service_token, quote=True)}">
+        <label for="loyalty-reward">Choose a reward</label>
+        <select id="loyalty-reward" name="reward_code" required>
+        <option value="" disabled selected>Select a reward</option>{reward_options}</select>
+        <button type="submit">Request reward</button></form>""" if reward_options
+        else '<p>There are no rewards available right now.</p>')
+    loyalty = f"""<section class="app-page"><h2 class="app-page-title">Loyalty points</h2>
+        <div class="drawer-body"><p><strong>{points}</strong> {"point" if points == 1 else "points"} available.</p>
+        <p>Earn points on qualifying purchases. Staff deduct points when they approve your reward.</p>
+        {reward_form}</div></section>"""
     latest_orders = orders.summary(customer["customer_key"], 1)
     active_order = next((row for row in latest_orders if row["status"] in ("pending", "accepted", "on_way", "arrived", "ready_for_pickup", "processing")), None)
     top_order = ""
@@ -721,7 +605,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         f'<strong>{html.escape(row["status"].title())}</strong></div>' for row in action_rows
     )
     active_id = str(int(active_order["id"])) if active_order else ""
-    request_choices = [("staff_help", "💬 Call SNR staff")]
+    request_choices = [("staff_help", "💬 Call diner staff")]
     if active_order:
         if active_order["status"] == "pending":
             request_choices.extend([("change_order", "✏️ Change my order"),
@@ -729,53 +613,50 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         if (active_order.get("fulfillment_type") or "delivery") == "delivery":
             request_choices.append(("driver_help", "📍 Driver cannot find me"))
     if len(request_choices) == 1:
-        request_picker = '<input type="hidden" name="action_type" value="staff_help"><div class="request-kind">💬 Message SNR staff</div>'
+        request_picker = '<input type="hidden" name="action_type" value="staff_help"><div class="request-kind">💬 Message diner staff</div>'
     else:
         request_picker = '<fieldset class="request-choices"><legend class="sr-only">Choose what you need</legend>' + "".join(
             f'<label><input type="radio" name="action_type" value="{code}" {"checked" if index == 0 else ""}><span>{label}</span></label>'
             for index, (code, label) in enumerate(request_choices)
         ) + '</fieldset>'
-    help_centre = f'''<details class="action-centre"><summary><strong>💬 Need help from SNR staff?</strong></summary><p class="muted">Send one clear request. It goes straight to the staff Live Actions inbox.</p><form class="live-action-form" method="post" action="/customer-action"><input type="hidden" name="service_request_key" value="{html.escape(service_token, quote=True)}"><input type="hidden" name="order_id" value="{active_id}">{request_picker}<input class="request-message" name="details" maxlength="250" placeholder="Optional: tell staff what you need"><button type="submit">Send to SNR Staff</button></form>{action_history}</details>'''
+    help_centre = f'''<details class="action-centre"><summary><strong>💬 Need help from diner staff?</strong></summary><p class="muted">Send one clear request. It goes straight to the staff Live Actions inbox.</p><form class="live-action-form" method="post" action="/customer-action"><input type="hidden" name="service_request_key" value="{html.escape(service_token, quote=True)}"><input type="hidden" name="order_id" value="{active_id}">{request_picker}<input class="request-message" name="details" maxlength="250" placeholder="Optional: tell staff what you need"><button type="submit">Send to Diner Staff</button></form>{action_history}</details>'''
     vouchers = services.vouchers(customer["customer_key"])
     voucher_rows = "".join(
         f'''<div class="voucher {'voucher-used' if row['status'] != 'active' else ''}"><strong>{html.escape(row['title'])}</strong><br><code>{html.escape(row['voucher_code'])}</code> · {html.escape(row['status'].title())}</div>'''
         for row in vouchers[:8]) or '<p class="muted">No vouchers yet.</p>'
-    voucher_wallet = f'''<section class="app-page quick-more-page"><h2 class="app-page-title">✨ My Existing Vouchers</h2><div class="drawer-body"><p>Previously issued vouchers stay valid. New City Run stickers now power your board.</p>{voucher_rows}</div></section>'''
+    voucher_wallet = f'''<section class="app-page quick-more-page"><h2 class="app-page-title">✨ My Existing Vouchers</h2><div class="drawer-body"><p>Previously issued vouchers stay valid.</p>{voucher_rows}</div></section>'''
     latest_action = action_rows[0] if action_rows else None
     latest_rewards = services.reward_requests(customer["customer_key"], 1)
     latest_reward = latest_rewards[0] if latest_rewards else None
     sync_data = (f' data-action-id="{int(latest_action["id"])}" data-action-status="{latest_action["status"]}"' if latest_action else '')
     sync_data += (f' data-reward-id="{int(latest_reward["id"])}" data-reward-status="{latest_reward["status"]}"' if latest_reward else '')
-    return page(f'{customer["display_name"]} • SNR City Run', f'''<section class="card quick-hub" id="customer-app"{sync_data}>{top_order}{review_popup}<div id="service-toast" role="status"></div>
-      <header class="quick-app-head"><div class="quick-brand"><img src="/snr-logo.png" alt="SNR Buns"><span><strong>SNR Buns</strong><small aria-label="CUSTOMER APP">SNR MEMBERS CLUB</small></span></div><span class="quick-service {service_class}">● {service_text}</span></header>
-      <div class="neon-hero" role="img" aria-label="SNR Buns, burgers and neon city lights"><span class="hero-service {service_class}">{html.escape(service_text)}</span></div>
-      <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>SNR Card</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
+    return page(f'{customer["display_name"]} • Casey’s Diner', f'''<section class="card quick-hub" id="customer-app"{sync_data}>{top_order}{review_popup}<div id="service-toast" role="status"></div>
+      <header class="quick-app-head"><div class="quick-brand"><span><strong>Casey’s Diner</strong><small aria-label="CUSTOMER APP">CASEY’S DINER LOYALTY</small></span></div><span class="quick-service {service_class}">● {service_text}</span></header>
+      <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Loyalty Card</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
       <div class="app-view active" data-app-view="home" role="tabpanel">{recovery}
-        <section class="store-card unified-card {'vip-black' if membership['name'] == 'SNR VIP' else ''}" aria-label="Your membership credit card">
-          <div class="store-card-top"><span>SNR BUNS</span><b>{html.escape(membership["name"]).upper()}</b></div>
+        <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
+          <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
-          <div class="card-balance"><strong>{points}</strong><span>CITY RUN STICKERS</span></div>
+          <div class="card-balance"><strong>{points}</strong><span>LOYALTY POINTS</span></div>
           <div class="card-number" aria-label="Member card ending {card_suffix}">••••&nbsp; ••••&nbsp; ••••&nbsp; {card_suffix}</div>
-          <div class="store-card-bottom"><span class="card-holder"><small>CARDHOLDER</small><span>{html.escape(customer["display_name"])}</span></span><button class="card-reward" type="button" data-tab-target="city-run"><span><strong>{reward_title}</strong><small>Open City Run</small></span><span class="reward-arrow" aria-hidden="true">↗</span></button><span class="card-network" aria-label="SNR Elite membership card"><small>MEMBER</small>SNR <i>ELITE</i></span></div>
-          <div class="member-progress" role="progressbar" aria-label="City Run collection progress" aria-valuemin="0" aria-valuemax="38" aria-valuenow="{progress}"><span style="width:{round(progress / 38 * 100)}%"></span></div>
+          <div class="store-card-bottom"><span class="card-holder"><small>CARDHOLDER</small><span>{html.escape(customer["display_name"])}</span></span><button class="card-reward" type="button" data-tab-target="rewards">Use points</button><span class="card-network" aria-label="Casey’s Diner membership card"><small>MEMBER</small>DINER</span></div>
         </section>
-        <div class="member-actions"><button type="button" data-tab-target="order" data-order-mode="pickup"><span>🛍️ Click &amp; Collect</span><small>Order ahead and collect</small></button><button type="button" data-tab-target="order" data-order-mode="delivery" {'disabled aria-disabled="true"' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else ''}><span>🛵 Delivery</span><small>{'Currently unavailable' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else 'SNR Buns to your door'}</small></button></div>
-        <button class="neon-reward-banner" type="button" data-tab-target="city-run" aria-label="Open your City Run collection"><span aria-hidden="true">🏁</span><strong>{city_unique}<small>OF 38 FOUND</small></strong><span>YOUR COLLECTION<small>{str(city_reveals) + ' sticker reveal(s) ready — open now' if city_reveals else 'View your SNR City Run board'}</small></span><b>›</b></button>
+        <div class="member-actions"><button type="button" data-tab-target="order" data-order-mode="pickup"><span>🛍️ Click &amp; Collect</span><small>Order ahead and collect</small></button><button type="button" data-tab-target="order" data-order-mode="delivery" {'disabled aria-disabled="true"' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else ''}><span>🛵 Delivery</span><small>{'Currently unavailable' if not drivers or service["mode"] in ("closed", "pickup_only", "delivery_paused") else 'Casey’s Diner to your door'}</small></button></div>
         <div class="quick-actions"><button type="button" class="quick-action" data-tab-target="raffle"><span>♧</span><strong>Raffle ›</strong></button><button type="button" class="quick-action" data-tab-target="order"><span>▤</span><strong>My orders ›</strong></button><button type="button" class="quick-action" data-tab-target="visits"><span>▥</span><strong>Visits ›</strong></button></div>{leaderboard}
         <div class="order-sync-anchor" hidden>{quick_order}</div>{help_centre}
       </div>
       <div class="app-view" data-app-view="order" role="tabpanel">{delivery_section(customer, orders, shifts, services, order_token)}</div>
       <div class="app-view" data-app-view="raffle" role="tabpanel">{raffle_section(customer, raffles, raffle_token)}</div>
-      <div class="app-view" data-app-view="city-run" role="tabpanel">{city_run_section(customer, city_run, city_run_token)}</div>
+      <div class="app-view" data-app-view="rewards" role="tabpanel">{loyalty}</div>
       <div class="app-view" data-app-view="visits" role="tabpanel">
-        <div class="quick-metrics"><div><small>MEMBERSHIP</small><strong>{membership["emoji"]} {html.escape(membership["name"])}</strong></div><div><small>COLLECTION</small><strong>🏁 {city_unique}/38</strong></div><div><small>VISITS</small><strong>🍔 {int(customer["lifetime_sales"])}</strong></div></div>
+        <div class="quick-metrics"><div><small>MEMBERSHIP</small><strong>{membership["emoji"]} {html.escape(membership["name"])}</strong></div><div><small>POINTS</small><strong>{points}</strong></div><div><small>VISITS</small><strong>🍔 {int(customer["lifetime_sales"])}</strong></div></div>
       <div class="grid">{vip}</div>{membership_gallery(membership["name"])}{voucher_wallet}{birthday_box}<section class="app-page quick-more-page" id="history"><h2 class="app-page-title">📋 My Recent Visits</h2><div class="drawer-body">{recent}</div></section><form method="post" action="/logout"><input type="hidden" name="logout" value="1"><button class="secondary" type="submit">Log Out</button></form></div>
       </div>
       <nav class="app-tabs" aria-label="Customer account pages" role="tablist">
         <button class="app-tab" type="button" role="tab" aria-selected="true" data-tab-target="home"><span class="tab-icon">🏠</span>Home</button>
         <button class="app-tab" type="button" role="tab" aria-selected="false" data-tab-target="order"><span class="tab-icon">🍔</span>Order</button>
-        <button class="app-tab" type="button" role="tab" aria-selected="false" data-tab-target="city-run"><span class="tab-icon">🏁</span>City Run</button>
+        <button class="app-tab" type="button" role="tab" aria-selected="false" data-tab-target="rewards"><span class="tab-icon">★</span>Loyalty</button>
         <button class="app-tab" type="button" role="tab" aria-selected="false" data-tab-target="visits"><span class="tab-icon">☰</span>More</button>
       </nav>
       <script src="/portal.js" defer></script>
@@ -798,14 +679,12 @@ class Limiter:
 
 
 def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
-    limiter, claims, orders, accounts, shifts, raffles, services, city_run = (
+    limiter, claims, orders, accounts, shifts, raffles, services = (
         Limiter(), ClaimStore(db), DeliveryStore(db), Accounts(db), StaffShifts(db),
-        RaffleStore(db), CustomerServices(db), CityRunStore(db)
+        RaffleStore(db), CustomerServices(db)
     )
-    # Physical card packs are retired. This is idempotent and refunds only
-    # Legacy requests whose sticker credits had already been reserved.
+    # Refund reservations from the retired physical card-pack program.
     claims.retire_pending()
-    trades = TradeStore(city_run)
     form_secret = secrets.token_bytes(32)
 
     def signature(owner: str, token: str) -> str:
@@ -891,153 +770,29 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             owner = self.owner()
             customer = db.get_customer(owner) if owner else None
             if not customer:
-                self.send_html(401, login_page(db.customer_names(), "Please log in to open your SNR account."))
+                self.send_html(401, login_page("Please log in to open your Casey’s Diner account."))
                 return
             self.send_html(200, customer_page(
-                customer, claims, orders, shifts, accounts, raffles, services, city_run,
+                customer, claims, orders, shifts, accounts, raffles, services,
                 make_form_token(owner), make_form_token(owner), make_form_token(owner),
-                make_form_token(owner), make_form_token(owner), make_form_token(owner)
+                make_form_token(owner), make_form_token(owner)
             ))
 
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             path = parsed.path
-            if path == "/city-marketplace.js":
-                data = MARKETPLACE_JS.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/javascript; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                self.wfile.write(data)
-            elif path == "/city-market-feed":
-                owner = self.owner()
-                if not owner:
-                    self.send_json(401, {"error": "Login expired"})
-                    return
-                options = {k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
-                tab, _, rarity = normal_options(options)
-                if tab not in ('live', 'activity'):
-                    tab = 'live'
-                    options['tab'] = tab
-                data = trades.page_snapshot(owner, options)
-                self.send_json(200, {"html": feed_html(data, make_form_token(owner), tab, rarity), "live_total": data["live_total"]})
-            elif path == "/city-run-trades":
-                owner = self.owner()
-                if not owner:
-                    self.send_html(401, login_page(db.customer_names(), "Log in to trade your duplicate stickers."))
-                    return
-                self.send_html(200, page("Sticker Exchange", exchange_html(trades, owner, make_form_token(owner), {k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()})))
-            elif path in ("/snr-logo.png", "/snr-logo.jpg"):
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(LOGO_IMAGE)))
-                self.send_header("Cache-Control", "public, max-age=3600")
-                self.end_headers()
-                self.wfile.write(LOGO_IMAGE)
-            elif path == "/neon-design.png":
-                data = Path(__file__).with_name("neon-design.png").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "public, max-age=86400")
-                self.end_headers()
-                self.wfile.write(data)
-            elif path == "/city-run-brand.png":
-                data = Path(__file__).with_name("city-run-brand.png").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-            elif path in ("/city-run-board.jpg", "/city-run-board-v2.png", "/city-run-board-v3.png", "/city-run-board-v4.png"):
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(CITY_RUN_BOARD_IMAGE)))
-                self.send_header("Cache-Control", "public, max-age=86400")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                self.wfile.write(CITY_RUN_BOARD_IMAGE)
-            elif path.startswith("/city-sticker/") and path.endswith(".jpg"):
-                business_key = path.removeprefix("/city-sticker/").removesuffix(".jpg")
-                image_path = CITY_STICKER_IMAGES.get(business_key)
-                if image_path is None or not image_path.exists():
-                    self.send_html(404, page("Not found", '<section class="card"><h1>Sticker artwork not found.</h1></section>'))
-                    return
-                data = image_path.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/jpeg")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "public, max-age=86400")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                self.wfile.write(data)
-            elif path.startswith("/city-art/") and path.endswith(".svg"):
-                business_key = path.removeprefix("/city-art/").removesuffix(".svg")
-                business = next((b for b in BUSINESSES if b['key'] == business_key), None)
-                data = sticker_svg(business_key, business['name']) if business else None
-                if data is None:
-                    self.send_html(404, page("Not found", '<section class="card"><h1>Artwork not found.</h1></section>'))
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "public, max-age=86400")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                self.wfile.write(data)
-            elif path.startswith("/city-thumb/") and path.endswith(".webp"):
-                business_key = path.removeprefix("/city-thumb/").removesuffix(".webp")
-                if business_key not in {b["key"] for b in BUSINESSES}:
-                    self.send_html(404, page("Not found", "Unknown business"))
-                    return
-                thumb = Path(__file__).with_name("city-run-thumbs") / (business_key + ".webp")
-                if not thumb.is_file():
-                    self.redirect("/city-card/" + business_key + ".png")
-                    return
-                data = thumb.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/webp")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "public, max-age=604800, immutable")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                self.wfile.write(data)
-            elif path.startswith("/city-card/") and path.endswith(".png"):
-                business_key = path.removeprefix("/city-card/").removesuffix(".png")
-                image_path = sticker_path(business_key)
-                if image_path is None:
-                    self.send_html(404, page("Not found", '<section class="card"><h1>Card artwork not found.</h1></section>'))
-                    return
-                data = image_path.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "public, max-age=604800, immutable")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                self.wfile.write(data)
-            elif path == "/delivery.js":
+            if path == "/delivery.js":
                 data = b'''document.addEventListener("DOMContentLoaded",()=>{
 const q=[...document.querySelectorAll(".deal-qty")],o=document.getElementById("delivery-subtotal"),z=document.getElementById("delivery-total"),f=document.querySelector(".delivery-form"),mode=document.getElementById("fulfillment-type"),loc=document.getElementById("delivery-location"),feeLabel=document.getElementById("order-fee-label"),fee=parseInt(f?.dataset.deliveryFee||"0",10);
 const currentFee=()=>mode?.value!=="delivery"?0:fee;const total=()=>{let t=0;q.forEach(x=>t+=(parseInt(x.value||"0",10)||0)*parseInt(x.dataset.price,10));if(o)o.textContent="\\u00a3"+t.toLocaleString("en-GB");if(z)z.textContent="\\u00a3"+(t+currentFee()).toLocaleString("en-GB")};const syncMode=()=>{const pickup=mode?.value!=="delivery";if(loc){loc.hidden=pickup;loc.required=!pickup}if(feeLabel)feeLabel.textContent=pickup?(mode?.value==="instore"?"In-store charge: FREE":"Pickup charge: FREE"):"Membership delivery: \\u00a3"+fee.toLocaleString("en-GB");total()};q.forEach(x=>x.addEventListener("input",total));mode?.addEventListener("change",syncMode);syncMode();
 document.querySelectorAll(".reorder-button").forEach(b=>b.addEventListener("click",()=>{try{const wanted=JSON.parse(b.dataset.reorder||"{}");q.forEach(x=>x.value=String(wanted[x.name.replace("qty_","")]||0));if(mode){const option=[...mode.options].find(x=>x.value===b.dataset.mode&&!x.disabled);mode.value=option?option.value:"pickup"}syncMode();const m=document.getElementById("reorder-message");if(m){m.textContent="Your previous basket is ready below. Check the amounts and press Place Order when ready.";m.classList.add("show")}f?.scrollIntoView({behavior:"smooth",block:"start"})}catch(e){}}));
 const send=f?.querySelector('button[type="submit"]');const label=()=>{if(send)send.textContent=mode?.value==="instore"?"Send to Counter - Pay In Store":"Place Order"};mode?.addEventListener("change",label);label();
 const tracker=document.querySelector("[data-order-id]");if(!tracker)return;let current=tracker.dataset.orderStatus;
-const messages={accepted:"Your order has been accepted!",on_way:"Your driver is on the way!",arrived:"Your SNR Buns driver has arrived and is waiting outside!",ready_for_pickup:"Your order is ready for collection at SNR Buns!",paid:"Your order is complete. Your City Run stickers have been added!",cancelled:"Your order was cancelled.",wasted_journey:"A \\u00a3500 Wasted Journey fee has been added to your account. Please contact SNR staff."};
-setInterval(async()=>{try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();const eta=document.getElementById("live-estimate");if(eta&&d.eta_text)eta.innerHTML="<strong>Live estimate: "+d.eta_text+"</strong>";if(d.id==tracker.dataset.orderId&&d.status!==current){current=d.status;const toast=document.getElementById("status-toast");let message=messages[d.status]||"Your order status has changed.";if(d.driver&&!["cancelled","wasted_journey"].includes(d.status))message+=(d.fulfillment_type!=="delivery"?" Handling staff: ":" Driver: ")+d.driver;if(toast){toast.textContent=message;toast.classList.add("show")}document.title="SNR UPDATE: "+message;if(navigator.vibrate)navigator.vibrate([200,100,200]);if(d.status==="paid"){location.href="/account#order"}else{setTimeout(()=>location.reload(),1800)}}}catch(e){}},2000);
+const messages={accepted:"Your order has been accepted!",on_way:"Your driver is on the way!",arrived:"Your Casey\\u2019s Diner driver has arrived and is waiting outside!",ready_for_pickup:"Your order is ready for collection at Casey\\u2019s Diner!",paid:"Your order is complete. Check your loyalty balance for points earned.",cancelled:"Your order was cancelled.",wasted_journey:"A \\u00a3500 Wasted Journey fee has been added to your account. Please contact diner staff."};
+setInterval(async()=>{try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();const eta=document.getElementById("live-estimate");if(eta&&d.eta_text)eta.innerHTML="<strong>Live estimate: "+d.eta_text+"</strong>";if(d.id==tracker.dataset.orderId&&d.status!==current){current=d.status;const toast=document.getElementById("status-toast");let message=messages[d.status]||"Your order status has changed.";if(d.driver&&!["cancelled","wasted_journey"].includes(d.status))message+=(d.fulfillment_type!=="delivery"?" Handling staff: ":" Driver: ")+d.driver;if(toast){toast.textContent=message;toast.classList.add("show")}document.title="DINER UPDATE: "+message;if(navigator.vibrate)navigator.vibrate([200,100,200]);if(d.status==="paid"){location.href="/account#order"}else{setTimeout(()=>location.reload(),1800)}}}catch(e){}},2000);
 });'''
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(data)
-            elif path == "/city-dashboard.js":
-                data = DASHBOARD_JS.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/javascript; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -1049,11 +804,11 @@ const names=new Set(views.map(v=>v.dataset.appView));const show=name=>{if(!names
 tabs.forEach(t=>t.addEventListener("click",()=>{show(t.dataset.tabTarget);if(t.dataset.orderMode){const m=document.getElementById("fulfillment-type");if(m&&[...m.options].some(o=>o.value===t.dataset.orderMode&&!o.disabled)){m.value=t.dataset.orderMode;m.dispatchEvent(new Event("change"))}}}));const wanted=location.hash.slice(1);if(names.has(wanted))show(wanted);
 document.getElementById("rating-later")?.addEventListener("click",()=>document.getElementById("rating-popup")?.remove());
 const reason=document.getElementById("low-rating-reason"),reasonSelect=reason?.querySelector("select");document.querySelectorAll('input[name="rating"]').forEach(x=>x.addEventListener("change",()=>{const low=parseInt(x.value,10)<=2;reason?.classList.toggle("show",low);if(reasonSelect)reasonSelect.required=low}));
-const banner=document.getElementById("customer-announcement"),bannerLabel=document.getElementById("announcement-label"),bannerMessage=document.getElementById("announcement-message"),bannerLabels={info:"SNR Update",promo:"Special Offer",urgent:"Important Notice"};
+const banner=document.getElementById("customer-announcement"),bannerLabel=document.getElementById("announcement-label"),bannerMessage=document.getElementById("announcement-message"),bannerLabels={info:"Diner Update",promo:"Special Offer",urgent:"Important Notice"};
 const refreshBanner=async()=>{try{const r=await fetch("/announcement-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(!banner)return;banner.hidden=!d.active;if(d.active){const style=bannerLabels[d.style]?d.style:"info";banner.className="customer-banner banner-"+style;if(bannerLabel)bannerLabel.textContent=bannerLabels[style];if(bannerMessage)bannerMessage.textContent=d.message||""}}catch(e){}};setInterval(refreshBanner,5000);
 const quickOrder=document.querySelector("[data-quick-order-id]");if(quickOrder)setInterval(async()=>{try{const r=await fetch("/order-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(String(d.id)!==quickOrder.dataset.quickOrderId||d.status!==quickOrder.dataset.quickOrderStatus){const bar=document.querySelector(".top-order");if(bar&&d.status==="paid"&&String(d.id)===quickOrder.dataset.quickOrderId){bar.querySelector("strong").textContent="Order #"+d.id+" - Complete";const track=bar.querySelector("[role=progressbar]");track.setAttribute("aria-valuenow",track.getAttribute("aria-valuemax"));track.firstElementChild.style.width="100%";bar.querySelectorAll(".top-order-steps span").forEach(s=>s.classList.add("done"));setTimeout(()=>location.reload(),1500)}else location.reload()}}catch(e){}},3000);
 document.querySelectorAll(".live-action-form").forEach(form=>form.addEventListener("submit",()=>{const button=form.querySelector('button[type="submit"]');if(button){button.disabled=true;button.textContent="Sending to staff..."}}));
-setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json(),toast=document.getElementById("service-toast");const actionChanged=d.action_id&&String(d.action_id)===app.dataset.actionId&&d.action_status!==app.dataset.actionStatus;const rewardChanged=d.reward_id&&String(d.reward_id)===app.dataset.rewardId&&d.reward_status!==app.dataset.rewardStatus;if(actionChanged||rewardChanged){if(toast){toast.textContent=actionChanged?(d.action_message||"SNR staff updated your request."):(d.reward_message||"Your reward request was updated.");toast.classList.add("show")}if(navigator.vibrate)navigator.vibrate([150,80,150]);setTimeout(()=>location.reload(),2200)}}catch(e){}},3000);
+setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json(),toast=document.getElementById("service-toast");const actionChanged=d.action_id&&String(d.action_id)===app.dataset.actionId&&d.action_status!==app.dataset.actionStatus;const rewardChanged=d.reward_id&&String(d.reward_id)===app.dataset.rewardId&&d.reward_status!==app.dataset.rewardStatus;if(actionChanged||rewardChanged){if(toast){toast.textContent=actionChanged?(d.action_message||"diner staff updated your request."):(d.reward_message||"Your reward request was updated.");toast.classList.add("show")}if(navigator.vibrate)navigator.vibrate([150,80,150]);setTimeout(()=>location.reload(),2200)}}catch(e){}},3000);
 });'''
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -1110,7 +865,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                 reward = rewards[0] if rewards else None
                 action_message = ""
                 if action:
-                    action_message = action.get("staff_response") or ("SNR staff declined your request." if action["status"] == "declined" else "Your request is waiting for staff.")
+                    action_message = action.get("staff_response") or ("diner staff declined your request." if action["status"] == "declined" else "Your request is waiting for staff.")
                 self.send_json(200, {"action_id": action["id"] if action else None,
                     "action_status": action["status"] if action else "none", "action_message": action_message,
                     "reward_id": reward["id"] if reward else None,
@@ -1130,13 +885,29 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                 name = query.get("name", [""])[0][:60]
                 code = query.get("code", [""])[0][:100]
                 if not name or not code:
-                    self.send_html(400, login_page(db.customer_names(), "That password-reset link is incomplete."))
+                    self.send_html(400, login_page("That password-reset link is incomplete."))
                 else:
                     self.send_html(200, staff_reset_page(name, code))
-            elif path == "/":
-                self.redirect("/account") if self.owner() else self.send_html(200, login_page(db.customer_names()))
+            elif path == "/home":
+                self.send_html(200, page("Casey’s Diner", '<section class="card diner-home"><h1>Welcome to Casey’s Diner</h1><p>Sign in to order food or use your loyalty points.</p><a class="back" href="/login">Log in</a> <a class="back" href="/login?tab=register">Register</a></section>'))
+            elif path in ("/diner-icon.png", "/favicon.ico", "/snr-logo.png", "/snr-logo.jpg"):
+                data = Path(__file__).with_name("diner-icon.png").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            elif path == "/diner.css":
+                data = Path(__file__).with_name("diner.css").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/css; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            elif path in ("/", "/login"):
+                self.redirect("/account") if self.owner() else self.send_html(200, login_page(registering=parse_qs(parsed.query).get("tab") == ["register"]))
             else:
-                self.send_html(404, login_page(db.customer_names(), "Page not found."))
+                self.send_html(404, login_page("Page not found."))
 
         def do_POST(self) -> None:  # noqa: N802
             if not limiter.allowed(self.address()):
@@ -1155,7 +926,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                         data.get("name", ""), data.get("password", ""),
                         data.get("security_question", ""), data.get("security_answer", ""),
                     )
-                    self.send_html(200, page("Account created", f'''<section class="card"><div class="label">Account created</div><h1>You’re ready to go!</h1><p>The SNR account for <strong>{html.escape(result["customer_name"])}</strong> is active now.</p><div class="notice">You can log in immediately using the password you just chose. SNR staff have been notified, but no approval is required.</div><a class="back" href="/">Log in to my account</a></section>'''))
+                    self.send_html(200, page("Account created", f'''<section class="card"><div class="label">Account created</div><h1>You’re ready to go!</h1><p>The Casey’s Diner account for <strong>{html.escape(result["customer_name"])}</strong> is active now.</p><div class="notice">You can log in immediately using the password you just chose. diner staff have been notified, but no approval is required.</div><a class="back" href="/">Log in to my account</a></section>'''))
                 elif path == "/reset-password":
                     if data.get("password", "") != data.get("confirm", ""):
                         raise ValueError("The two passwords do not match.")
@@ -1192,51 +963,6 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     result = orders.set_birthday_authenticated(
                         owner, data.get("birthday_month", ""), data.get("birthday_day", ""))
                     self.send_html(200, page("Birthday saved", f'''<section class="card"><div class="label">Birthday Reward</div><h1>🎂 {html.escape(result["date"])} saved</h1><p>Your annual <strong>{html.escape(result["reward"] or "birthday reward")}</strong> will appear automatically when it is available.</p><div class="notice">For account security, a newly saved birthday must be on the account for seven days before it can produce a reward.</div><a class="back" href="/account#home">Back to my account</a></section>'''))
-                elif path == "/claim":
-                    raise ValueError(
-                        "Trading-card packs have retired. Your sticker balance is protected and now powers SNR City Run."
-                    )
-                elif path == "/city-run-trade":
-                    owner = self.owner()
-                    if not owner:
-                        raise ValueError("Your login has expired. Please log in again.")
-                    if not valid_form_token(owner, data.get("city_run_request_key", "")):
-                        raise ValueError("This trade form has expired. Refresh the exchange and try again.")
-                    action = data.get("action", "")
-                    if action == "create":
-                        trades.create(owner, data.get("offered", ""), data.get("wanted", ""), data.get("request_key", ""))
-                        message = "Your offer is live. One duplicate is reserved until the expiry shown in the exchange."
-                    else:
-                        try:
-                            trade_id = int(data.get("trade_id", ""))
-                        except (ValueError, TypeError):
-                            raise ValueError("Choose a valid swap offer.")
-                        message = trades.resolve(owner, trade_id, action)
-                    notice = {'create': 'listed', 'accept': 'accepted', 'cancel': 'cancelled'}.get(action, '')
-                    tab = 'activity' if action == 'cancel' else 'live'
-                    self.redirect('/city-run-trades?tab=' + tab + '&notice=' + notice)
-                elif path == "/city-run-reveal":
-                    owner = self.owner()
-                    if not owner:
-                        raise ValueError("Your login has expired. Please log in again.")
-                    key = data.get("city_run_request_key", "")
-                    if not valid_form_token(owner, key):
-                        raise ValueError("This City Run reveal has expired. Refresh your account and try again.")
-                    result = city_run.reveal_one(owner, key)
-                    duplicate = bool(result["duplicate"])
-                    message = ("Duplicate found — it has been added to your duplicate total."
-                               if duplicate else "New business collected and added to your board!")
-                    art_key = html.escape(result["business_key"], quote=True)
-                    self.send_html(200, page("City Run reveal", f'''<section class="card city-reveal-result"><div class="label">🏁 SNR CITY RUN · STICKER REVEALED</div><h1>{html.escape(result["business_name"])}</h1><div class="city-business"><img class="city-reveal-art" src="/city-art/{art_key}.svg?v=individual-art-2" alt="{html.escape(result["business_name"], quote=True)} sticker artwork"><span class="city-reveal-badge">{html.escape(str(result["rarity"]).replace("_", " ").title())}</span></div><p><strong>{html.escape(result["collection_name"])}</strong></p><div class="notice">{html.escape(message)} Your sticker is now placed on your City Run board.</div><p>{int(result["reveals_left"])} sticker reveal(s) remaining.</p><a class="back" href="/account#city-run">View my updated board</a></section>'''))
-                elif path == "/city-run-claim":
-                    owner = self.owner()
-                    if not owner:
-                        raise ValueError("Your login has expired. Please log in again.")
-                    key = data.get("city_run_request_key", "")
-                    if not valid_form_token(owner, key):
-                        raise ValueError("This City Run claim has expired. Refresh your account and try again.")
-                    result = city_run.request_reward(owner, data.get("reward_key", ""))
-                    self.send_html(200, page("City Run reward requested", f'''<section class="card"><div class="label">🏁 CITY RUN CLAIM #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><p>Your verified collection claim has been sent to SNR staff.</p><div class="notice">Your collected businesses remain safely on your board. Staff will confirm the RP reward in Discord.</div><a class="back" href="/account#city-run">Back to my City Run board</a></section>'''))
                 elif path == "/raffle-request":
                     owner = self.owner()
                     if not owner:
@@ -1248,7 +974,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                                if name.startswith("number_") and value]
                     result = raffles.request(owner, numbers, key)
                     chosen = ", ".join(str(number) for number in result["numbers"])
-                    self.send_html(200, page("Raffle numbers reserved", f'''<section class="card"><div class="label">🎟️ RAFFLE REQUEST #{int(result["id"])}</div><h1>Your numbers are reserved</h1><p><strong>{chosen}</strong></p><p>Total to pay: <strong>£{int(result["total_price"]):,}</strong></p><div class="notice">Please pay SNR staff in-store. Your numbers will enter the draw once staff confirm your payment.</div><a class="back" href="/account#raffle">Back to the raffle</a></section>'''))
+                    self.send_html(200, page("Raffle numbers reserved", f'''<section class="card"><div class="label">🎟️ RAFFLE REQUEST #{int(result["id"])}</div><h1>Your numbers are reserved</h1><p><strong>{chosen}</strong></p><p>Total to pay: <strong>£{int(result["total_price"]):,}</strong></p><div class="notice">Please pay diner staff in-store. Your numbers will enter the draw once staff confirm your payment.</div><a class="back" href="/account#raffle">Back to the raffle</a></section>'''))
                 elif path == "/order":
                     owner = self.owner()
                     if not owner:
@@ -1258,7 +984,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                         raise ValueError("This order form has expired. Refresh your account and try again.")
                     fulfillment_type = data.get("fulfillment_type", "delivery").strip().lower()
                     if fulfillment_type == "delivery" and not shifts.drivers_available():
-                        raise ValueError("No drivers are currently available. Please try again when SNR staff have clocked in.")
+                        raise ValueError("No drivers are currently available. Please try again when diner staff have clocked in.")
                     quantities = {deal_key: data.get("qty_" + deal_key, "0") for deal_key in DEALS}
                     result = orders.create_cart_authenticated(
                         owner, quantities, data.get("postal", ""), key, data.get("notes", ""),
@@ -1275,12 +1001,12 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     pickup = (result.get("fulfillment_type") or "delivery") == "pickup"
                     fee_text = "FREE" if int(result.get("delivery_fee") or 0) == 0 else f'£{int(result["delivery_fee"]):,}'
                     fee_label = "Pickup charge" if pickup else f'{html.escape(result.get("membership_level") or "Regular")} delivery'
-                    place = ("Collection: <strong>SNR Buns</strong>" if pickup else
+                    place = ("Collection: <strong>Casey’s Diner</strong>" if pickup else
                              f'Delivery location: <strong>{html.escape(result["postal"])}</strong>')
                     updates = ("Accepted, Ready for Collection and completion" if pickup else
                                "Accepted, Driver On The Way, Driver Arrived and completion")
                     icon_title = "🛍️ Pickup order sent" if pickup else "🚗 Delivery order sent"
-                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Keep this page open for {updates} updates.<br><br>After staff confirm payment, eligible City Run stickers are added to your collection automatically.</div><a class="back" href="/account#order">Track my order</a></section>'''))
+                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Keep this page open for {updates} updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><a class="back" href="/account#order">Track my order</a></section>'''))
                 elif path == "/review":
                     owner = self.owner()
                     if not owner:
@@ -1292,7 +1018,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                         data.get("comment", ""), data.get("issue_category", ""))
                     stars = "★" * int(result["rating"]) + "☆" * (5 - int(result["rating"]))
                     subject = "pickup experience" if result["fulfillment_type"] == "pickup" else "driver"
-                    self.send_html(200, page("Thanks for your rating", f'''<section class="card"><div class="label">Review received</div><h1>Thank you! <span class="stars">{stars}</span></h1><p>Your {subject} rating for <strong>{html.escape(result["staff_name"])}</strong> has been recorded.</p><div class="notice">SNR staff have been notified. Each completed order can only be rated once.</div><a class="back" href="/account#order">Back to my orders</a></section>'''))
+                    self.send_html(200, page("Thanks for your rating", f'''<section class="card"><div class="label">Review received</div><h1>Thank you! <span class="stars">{stars}</span></h1><p>Your {subject} rating for <strong>{html.escape(result["staff_name"])}</strong> has been recorded.</p><div class="notice">diner staff have been notified. Each completed order can only be rated once.</div><a class="back" href="/account#order">Back to my orders</a></section>'''))
                 elif path == "/support":
                     owner = self.owner()
                     if not owner:
@@ -1302,7 +1028,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     result = orders.create_support_authenticated(
                         owner, data.get("order_id", ""), data.get("issue_type", ""),
                         data.get("details", ""))
-                    self.send_html(200, page("Problem sent", f'''<section class="card"><div class="label">Order #{int(result["order_id"])} help</div><h1>We’ve told SNR staff</h1><div class="notice">Your problem is safely logged. Staff will review it and mark it resolved after helping you.</div><a class="back" href="/account#order">Back to my orders</a></section>'''))
+                    self.send_html(200, page("Problem sent", f'''<section class="card"><div class="label">Order #{int(result["order_id"])} help</div><h1>We’ve told diner staff</h1><div class="notice">Your problem is safely logged. Staff will review it and mark it resolved after helping you.</div><a class="back" href="/account#order">Back to my orders</a></section>'''))
                 elif path == "/customer-action":
                     owner = self.owner()
                     if not owner:
@@ -1312,7 +1038,7 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                         raise ValueError("This request has expired. Refresh your account and try again.")
                     result = services.create_action(owner, data.get("action_type", ""),
                         data.get("order_id", "") or None, data.get("details", ""), key)
-                    self.send_html(200, page("Request sent", f'''<section class="card"><div class="label">Live Action #{int(result["id"])}</div><h1>SNR staff have been notified</h1><div class="notice">Your request is in the staff inbox. Its result will appear on your account.</div><a class="back" href="/account#home">Back to my account</a></section>'''))
+                    self.send_html(200, page("Request sent", f'''<section class="card"><div class="label">Live Action #{int(result["id"])}</div><h1>diner staff have been notified</h1><div class="notice">Your request is in the staff inbox. Its result will appear on your account.</div><a class="back" href="/account#home">Back to my account</a></section>'''))
                 elif path == "/reward-choice":
                     owner = self.owner()
                     if not owner:
@@ -1321,14 +1047,14 @@ setInterval(async()=>{try{const r=await fetch("/service-status",{cache:"no-store
                     if not valid_form_token(owner, key):
                         raise ValueError("This reward request has expired. Refresh your account and try again.")
                     result = services.request_reward(owner, data.get("reward_code", ""), key)
-                    self.send_html(200, page("Reward requested", f'''<section class="card"><div class="label">Reward Request #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><div class="notice">Staff have been notified. Your stickers are only deducted when they approve the reward.</div><a class="back" href="/account#rewards">Back to rewards</a></section>'''))
+                    self.send_html(200, page("Reward requested", f'''<section class="card"><div class="label">Reward Request #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><div class="notice">Staff have been notified. Your points are only deducted when they approve the reward.</div><a class="back" href="/account#rewards">Back to rewards</a></section>'''))
                 else:
-                    self.send_html(404, login_page(db.customer_names(), "Page not found."))
+                    self.send_html(404, login_page("Page not found."))
             except (ValueError, UnicodeError, KeyError) as exc:
                 if self.owner():
                     self.send_html(400, page("Could not complete request", f'<section class="card"><h1>Could not complete that request</h1><div class="notice">{html.escape(str(exc))}</div><a class="back" href="/account">Back to my account</a></section>'))
                 else:
-                    self.send_html(400, login_page(db.customer_names(), str(exc), data.get("name", "")))
+                    self.send_html(400, login_page(str(exc), data.get("name", ""), registering=path == "/request-access"))
 
         def log_message(self, format: str, *args: object) -> None:
             return

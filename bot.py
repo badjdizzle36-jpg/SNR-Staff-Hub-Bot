@@ -29,10 +29,7 @@ from customer_services import ACTION_LABELS, CustomerServices
 from delivery_orders import ACTIVE_STATUSES, DeliveryStore
 from staff_shifts import StaffShifts
 from alert_channels import AlertChannels, CHANNEL_TYPES
-from city_run import CityRunStore
 from staff_onboarding import StaffOnboarding
-from city_trades import TradeStore
-from city_trade_admin import MarketplaceAdminView, admin_embed as marketplace_admin_embed
 
 
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -54,8 +51,6 @@ onboarding = StaffOnboarding(db, STAFF_ROLE_NAME, MANAGER_ROLE_NAME, OWNER_ROLE_
 db_lock = asyncio.Lock()
 claims = ClaimStore(db)
 claims.retire_pending()
-city_run = CityRunStore(db)
-marketplace = TradeStore(city_run)
 accounts = Accounts(db)
 orders = DeliveryStore(db)
 shifts = StaffShifts(db)
@@ -151,10 +146,10 @@ class ChannelSetupView(discord.ui.View):
         icons = {
             "announcements": "📣",
             "new_accounts": "👤", "active_orders": "🚗", "completed_orders": "✅",
-            "city_run_claims": "🏁", "raffle_requests": "🎟️", "customer_help": "💬",
+            "raffle_requests": "🎟️", "customer_help": "💬",
             "reward_requests": "🎁", "reviews_issues": "⭐",
         }
-        for index, (alert_type, label) in enumerate(CHANNEL_TYPES.items()):
+        for index, (alert_type, label) in enumerate((kind, label) for kind, label in CHANNEL_TYPES.items() if kind in icons):
             button = discord.ui.Button(label=label, emoji=icons[alert_type],
                                        style=discord.ButtonStyle.primary, row=index // 4)
 
@@ -228,7 +223,7 @@ async def delete_response_later(interaction: discord.Interaction, seconds: float
 
 def panel_embed() -> discord.Embed:
     embed = discord.Embed(
-        title="🍔 SNR BUNS — PRO STAFF HUB",
+        title="🍔 CASEY’S DINER — PRO STAFF HUB",
         description=(
             "Four clear starting points. Temporary menus replace themselves so this channel stays tidy.\n\n"
             "💷 **New Sale** — record a purchase\n"
@@ -244,7 +239,7 @@ def panel_embed() -> discord.Embed:
         value="Tap **New Sale**, choose the customer, then tap their meal. Normal ×1 sales record immediately.",
         inline=False)
     embed.set_thumbnail(url=f"{WEBSITE_URL}/snr-logo.png")
-    embed.set_footer(text=f"SNR Buns • Staff access only • Owner controls: {OWNER_ROLE_NAME}")
+    embed.set_footer(text=f"Casey’s Diner • Staff access only • Owner controls: {OWNER_ROLE_NAME}")
     return embed
 
 
@@ -254,7 +249,7 @@ def customer_embed(customer: dict) -> discord.Embed:
         title=f"🍔 {customer['display_name']}",
         colour=discord.Colour.orange(),
     )
-    embed.add_field(name="City Run Stickers", value=f"**{customer['loyalty_points']}**", inline=True)
+    embed.add_field(name="Loyalty Points", value=f"**{customer['loyalty_points']}**", inline=True)
     embed.add_field(name="Sales", value=f"**{customer['lifetime_sales']}**", inline=True)
     embed.add_field(name="Revenue", value=f"**{money(customer['revenue'])}**", inline=True)
     embed.add_field(name="Production Cost", value=f"**{money(customer['production_cost'])}**", inline=True)
@@ -280,7 +275,7 @@ def customer_embed(customer: dict) -> discord.Embed:
     embed.add_field(
         name=f"{membership['emoji']} Customer Membership",
         value=(f"**{membership['name']}**\n{progress}\n"
-               f"Per purchase bonus: +{membership['bonus_points']} City Run sticker(s)\n"
+               f"Per purchase bonus: +{membership['bonus_points']} loyalty point(s)\n"
                f"Delivery: **{'FREE' if int(membership['delivery_fee']) == 0 else money(membership['delivery_fee'])}**"),
         inline=False,
     )
@@ -388,21 +383,8 @@ def sale_embed(result: dict) -> discord.Embed:
         inline=True,
     )
     awarded_points = int(result.get("loyalty_awarded", deal.loyalty_points))
-    city_run_stickers = int(result.get("city_run_stickers_awarded", result.get("city_run_reveals_awarded", 0)))
-    base_points = int(result.get("base_loyalty_awarded", deal.loyalty_points))
-    membership_points = int(result.get("membership_loyalty_awarded", awarded_points - base_points))
-    loyalty_value = (
-        (f"🏁 City Run stickers: **+{city_run_stickers}** reveal credit(s)\n"
-         f"Share Box earns 2 per item • **{city_run_stickers}** added for this sale")
-        if city_run_stickers
-        else (
-        (f"**{deal.loyalty_points} per deal × {quantity} = +{base_points} base sticker(s)**\n"
-         + (f"Membership bonus: +{membership_points}\n" if membership_points else "")
-         + f"Added now: **+{awarded_points}** → **{customer['loyalty_points']} sticker(s) total**")
-        if awarded_points
-        else f"No sticker on this deal • **{customer['loyalty_points']} total**")
-    )
-    embed.add_field(name="City Run Stickers", value=loyalty_value, inline=True)
+    loyalty_value = f"+{awarded_points} earned · {customer['loyalty_points']} total"
+    embed.add_field(name="Loyalty Points", value=loyalty_value, inline=True)
     membership = customer["membership"]
     embed.add_field(name="Membership", value=f"{membership['emoji']} **{membership['name']}**", inline=True)
     transaction_ids = result.get("transaction_ids") or [result["transaction_id"]]
@@ -421,7 +403,7 @@ def finance_embed(stats: dict, title: str) -> discord.Embed:
     embed.add_field(name="Profit Margin", value=f"**{stats['profit_margin']:.1f}%**", inline=True)
     embed.add_field(name="Food/Desserts", value=f"**{stats['food']}**", inline=True)
     embed.add_field(name="Drinks", value=f"**{stats['drinks']}**", inline=True)
-    embed.add_field(name="City Run Stickers", value=f"**{stats['loyalty']}**", inline=True)
+    embed.add_field(name="Loyalty Points", value=f"**{stats['loyalty']}**", inline=True)
     breakdown = "\n".join(
         (
             f"• **{d['deal_name']} ×{d['quantity']}** — "
@@ -448,7 +430,7 @@ def closing_report_embed(stats: dict, delivery: dict) -> discord.Embed:
     embed.add_field(name="Gross Profit", value=f"**{money(stats['gross_profit'])}**", inline=True)
     embed.add_field(name="Production Cost", value=f"**{money(stats['production_cost'])}**", inline=True)
     embed.add_field(name="Profit Margin", value=f"**{stats['profit_margin']:.1f}%**", inline=True)
-    embed.add_field(name="City Run Stickers", value=f"**{stats['loyalty']}**", inline=True)
+    embed.add_field(name="Loyalty Points", value=f"**{stats['loyalty']}**", inline=True)
     embed.add_field(name="Website Orders", value=(f"**{delivery['orders']} paid**\n"
                     f"{delivery['deliveries']} delivery • {delivery['pickups']} pickup • {delivery.get('instore', 0)} in store"), inline=True)
     embed.add_field(name="Order Adjustments", value=(f"Delivery fees: **{money(delivery['delivery_fees'])}**\n"
@@ -537,7 +519,7 @@ async def continue_action(interaction: discord.Interaction, action: str, name: s
         await send_ephemeral(
             interaction,
             f"✅ **{discord.utils.escape_markdown(updated['display_name'])}** has been {verb} the monthly leaderboard.\n"
-            "Their account, City Run stickers, membership and sales history have not been changed.",
+            "Their account, loyalty points, membership and sales history have not been changed.",
             view=LeaderboardManagementView(),
         )
     elif action == "check":
@@ -904,7 +886,7 @@ class BirdySelect(discord.ui.Select):
         options = [
             discord.SelectOption(label="We’re Open", value="open", emoji="🍔"),
             discord.SelectOption(label="Promote a Deal", value="deal", emoji="🔥"),
-            discord.SelectOption(label="City Run Stickers", value="loyalty", emoji="🏁"),
+            discord.SelectOption(label="Loyalty Points", value="loyalty", emoji="🏁"),
             discord.SelectOption(label="Delivery Service", value="delivery", emoji="🚗"),
             discord.SelectOption(label="Event Catering", value="catering", emoji="🎉"),
             discord.SelectOption(label="Hiring", value="hiring", emoji="📋"),
@@ -944,7 +926,7 @@ class VIPLevelSelect(discord.ui.Select):
         for name, details in VIP_LEVELS.items():
             options.append(discord.SelectOption(
                 label=name, value=name, emoji=details["emoji"],
-                description=(f"+{details['bonus_points']} City Run sticker(s) • "
+                description=(f"+{details['bonus_points']} loyalty point(s) • "
                              f"£{details['delivery_fee']} delivery")[:100],
             ))
         super().__init__(placeholder="Set membership level", options=options)
@@ -1120,7 +1102,7 @@ class UndoSaleConfirmView(discord.ui.View):
             content=(f"✅ **COUNTER SALE UNDONE**\n"
                      f"Customer: **{discord.utils.escape_markdown(result['customer']['display_name'])}**\n"
                      f"Reversed: **{self.sale_batch['deal_name']} ×{self.sale_batch['quantity']}**\n"
-                     f"Finance, visits, City Run stickers and customer ticket totals have been corrected."),
+                     f"Finance, visits, loyalty points and customer ticket totals have been corrected."),
             embed=None, view=None)
         asyncio.create_task(delete_response_later(interaction, 10))
 
@@ -1156,7 +1138,7 @@ class RewardSettingsView(discord.ui.View):
 
 class DiscordAnnouncementModal(discord.ui.Modal, title="Post Permanent SNR Announcement"):
     headline = discord.ui.TextInput(
-        label="Announcement headline", placeholder="Example: SNR Buns is open", min_length=2, max_length=100)
+        label="Announcement headline", placeholder="Example: Casey’s Diner is open", min_length=2, max_length=100)
     message = discord.ui.TextInput(
         label="Announcement message", placeholder="Write the full announcement here",
         style=discord.TextStyle.paragraph, min_length=2, max_length=1800)
@@ -1180,7 +1162,7 @@ class DiscordAnnouncementModal(discord.ui.Modal, title="Post Permanent SNR Annou
                 description=str(self.message).strip(), colour=discord.Colour.gold(),
                 timestamp=discord.utils.utcnow())
             embed.set_thumbnail(url=f"{WEBSITE_URL}/snr-logo.png")
-            embed.set_footer(text=f"Official SNR Buns announcement • Posted by {interaction.user.display_name}")
+            embed.set_footer(text=f"Official Casey’s Diner announcement • Posted by {interaction.user.display_name}")
             posted = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
             alert_channels.record_owner_announcement(
                 interaction.guild_id, channel.id, posted.id,
@@ -1198,12 +1180,6 @@ class OwnerAdminView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=180)
 
-    @discord.ui.button(label="Marketplace", emoji="🏪", style=discord.ButtonStyle.primary, row=4)
-    async def marketplace_admin(self, interaction, button):
-        if await require_owner(interaction):
-            embed, _ = marketplace_admin_embed(marketplace)
-            await interaction.response.send_message(
-                embed=embed, view=MarketplaceAdminView(marketplace, require_owner), ephemeral=True)
 
     @discord.ui.button(label="Manage VIP Level", emoji="👑", style=discord.ButtonStyle.primary)
     async def manage_vip(self, interaction, button):
@@ -1321,7 +1297,7 @@ class OwnerAdminView(discord.ui.View):
             f"Customer: **{discord.utils.escape_markdown(latest['customer_name'])}**\n"
             f"Sale: **{discord.utils.escape_markdown(latest['deal_name'])} ×{latest['quantity']}**\n"
             f"Value: **{money(latest['revenue'])}**\nTransaction: `{transaction}`\n\n"
-            "This reverses finance, visits and City Run stickers.",
+            "This reverses finance, visits and loyalty points.",
             view=UndoSaleConfirmView(latest),
         )
 
@@ -1379,9 +1355,9 @@ class OwnerAdminView(discord.ui.View):
             return
         await interaction.response.edit_message(content="🖼️ Updating the bot logo…", embed=None, view=None)
         try:
-            updated = await bot.user.edit(avatar=Path(__file__).with_name("snr-logo.png").read_bytes())
+            updated = await bot.user.edit(avatar=Path(__file__).with_name("diner-icon.png").read_bytes())
             await interaction.edit_original_response(
-                content=f"✅ The main Discord picture for **{updated.name}** is now the official SNR Buns logo.")
+                content=f"✅ The main Discord picture for **{updated.name}** is now the official Casey’s Diner logo.")
         except discord.HTTPException:
             logging.exception("Discord rejected bot avatar update")
             await interaction.edit_original_response(
@@ -1494,12 +1470,12 @@ def custom_reward_embed(row):
     embed = discord.Embed(title=f"✨ REWARD REQUEST #{row['id']}", colour=colour)
     embed.add_field(name="Customer", value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name="Reward", value=f"**{discord.utils.escape_markdown(row['reward_name'])}**", inline=True)
-    embed.add_field(name="Sticker Cost", value=f"**{int(row['points_cost'])}**", inline=True)
+    embed.add_field(name="Points Cost", value=f"**{int(row['points_cost'])}**", inline=True)
     embed.add_field(name="Status", value=f"**{row['status'].upper()}**", inline=False)
     if row.get("remaining_points") is not None:
         embed.add_field(
-            name="Sticker Balance",
-            value=(f"**{int(row['points_used'])} stickers used** • "
+            name="Points Balance",
+            value=(f"**{int(row['points_used'])} points used** • "
                    f"**{int(row['remaining_points'])} remaining**"),
             inline=False,
         )
@@ -1595,7 +1571,7 @@ class LiveActionRequestView(discord.ui.View):
                 return
             try:
                 row = services.resolve_action(self.action_id, "declined", interaction.user.id,
-                                              str(interaction.user), "SNR staff could not approve this request.")
+                                              str(interaction.user), "diner staff could not approve this request.")
             except ValueError as exc:
                 await interaction.response.send_message(f"❌ {exc}", ephemeral=True)
                 return
@@ -1879,7 +1855,7 @@ def raffle_embed(raffle: dict | None, *, title="🎟️ SNR RAFFLE CENTRE") -> d
     if raffle["status"] == "drawn":
         embed.add_field(name="🏆 WINNER", value=(f"**{discord.utils.escape_markdown(raffle['winner_name'])}**\n"
                         f"Winning number: **{int(raffle['winning_number'])}**"), inline=False)
-    embed.set_footer(text="Raffle entries are separate from meal sales and City Run stickers")
+    embed.set_footer(text="Raffle entries are separate from meal sales and loyalty points")
     return embed
 
 
@@ -2108,102 +2084,8 @@ class RaffleCentreView(discord.ui.View):
                                  embed=raffle_embed(raffles.current()), view=RaffleOwnerView())
 
 
-def city_run_status_embed():
-    status = city_run.current()
-    board_status = str(status.get("status") or "missing").upper()
-    colour = (discord.Colour.green() if board_status == "ACTIVE" else
-              discord.Colour.orange() if board_status == "DRAFT" else discord.Colour.dark_grey())
-    embed = discord.Embed(
-        title="🏁 SNR CITY RUN CONTROL CENTRE",
-        description=("Digital collect-to-win campaign powered by City Run stickers.\n"
-                     "**1 City Run sticker = 1 secure business reveal.**"),
-        colour=colour,
-    )
-    embed.add_field(name="Season", value=board_status, inline=True)
-    embed.add_field(name="Season end (UTC)", value=status.get("ends_at") or "Not scheduled", inline=False)
-    embed.add_field(name="Businesses configured",
-                    value=f"{int(status.get('configured_pieces') or 0)}/38", inline=True)
-    embed.add_field(name="Rewards configured",
-                    value=f"{int(status.get('configured_rewards') or 0)}/9", inline=True)
-    embed.add_field(
-        name="Approved rewards",
-        value=("Food: Quick Fix • Nightlife: Mega Deal • Mechanics: Share Box\n"
-               "Motors: £1,000 • Shops: £2,500 • Luxury: £5,000\n"
-               "Finance: 1 month VIP • Services: £10,000 • All 38: vehicle"),
-        inline=False,
-    )
-    embed.set_footer(text="Physical trading-card packs are retired. Existing sticker balances stay protected.")
-    return embed
 
 
-class CityRunOwnerView(discord.ui.View):
-    @discord.ui.button(label="Marketplace Admin", emoji="🏪", style=discord.ButtonStyle.primary, row=1)
-    async def marketplace_admin(self, interaction, button):
-        if await require_owner(interaction):
-            embed, _ = marketplace_admin_embed(marketplace)
-            await interaction.response.send_message(
-                embed=embed, view=MarketplaceAdminView(marketplace, require_owner), ephemeral=True)
-
-    def __init__(self):
-        super().__init__(timeout=180)
-        status = city_run.current().get("status")
-        if status == "draft":
-            recommended = discord.ui.Button(
-                label="Apply Recommended Rarities", emoji="🎯",
-                style=discord.ButtonStyle.primary)
-            start = discord.ui.Button(
-                label="Start Season", emoji="🏁", style=discord.ButtonStyle.success)
-
-            async def apply_recommended(interaction):
-                if not await require_owner(interaction):
-                    return
-                try:
-                    city_run.apply_recommended_rarities(
-                        str(interaction.user.id), str(interaction.user))
-                except ValueError as exc:
-                    await interaction.response.send_message(f"❌ {exc}", ephemeral=True)
-                    return
-                await interaction.response.edit_message(
-                    content="✅ Recommended scarcity applied. Review the summary, then start the season when ready.",
-                    embed=city_run_status_embed(), view=CityRunOwnerView())
-
-            async def activate(interaction):
-                if not await require_owner(interaction):
-                    return
-                try:
-                    city_run.activate(str(interaction.user.id), str(interaction.user))
-                except ValueError as exc:
-                    await interaction.response.send_message(f"❌ {exc}", ephemeral=True)
-                    return
-                await interaction.response.edit_message(
-                    content="✅ City Run is now live. Existing customer sticker balances are available as reveals.",
-                    embed=city_run_status_embed(), view=CityRunOwnerView())
-
-            recommended.callback = apply_recommended
-            start.callback = activate
-            self.add_item(recommended)
-            self.add_item(start)
-        elif status in ("active", "paused"):
-            target = "paused" if status == "active" else "active"
-            toggle = discord.ui.Button(
-                label="Pause Season" if target == "paused" else "Resume Season",
-                emoji="⏸️" if target == "paused" else "▶️",
-                style=discord.ButtonStyle.danger if target == "paused" else discord.ButtonStyle.success)
-
-            async def toggle_status(interaction):
-                if not await require_owner(interaction):
-                    return
-                try:
-                    city_run.set_status(target, str(interaction.user.id), str(interaction.user))
-                except ValueError as exc:
-                    await interaction.response.send_message(f"❌ {exc}", ephemeral=True)
-                    return
-                await interaction.response.edit_message(
-                    content=f"✅ City Run is now **{target}**.",
-                    embed=city_run_status_embed(), view=CityRunOwnerView())
-
-            toggle.callback = toggle_status
-            self.add_item(toggle)
 
 
 class MoreToolsView(discord.ui.View):
@@ -2215,7 +2097,7 @@ class MoreToolsView(discord.ui.View):
             return
         stats = db.report(today=True)
         await send_ephemeral(
-            interaction, embed=finance_embed(stats, "💷 SNR BUNS — TODAY’S FINANCE CHECK"))
+            interaction, embed=finance_embed(stats, "💷 CASEY’S DINER — TODAY’S FINANCE CHECK"))
 
     @discord.ui.button(label="Birdy Post", emoji="📱", style=discord.ButtonStyle.secondary)
     async def birdy(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -2231,12 +2113,6 @@ class MoreToolsView(discord.ui.View):
                 "⭐ **Verified Driver & Experience Ratings**\nChoose the period you want to check.",
                 view=ReviewPeriodView())
 
-    @discord.ui.button(label="City Run", emoji="🏁", style=discord.ButtonStyle.primary, row=1)
-    async def city_run_centre(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        if await require_staff(interaction):
-            await send_ephemeral(
-                interaction, embed=city_run_status_embed(),
-                view=CityRunOwnerView() if is_owner(interaction) else None)
 
     @discord.ui.button(label="Owner Admin", emoji="👑", style=discord.ButtonStyle.danger, row=1)
     async def owner_admin(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -2265,7 +2141,6 @@ def live_queue_snapshot(guild_id):
     guild_key = str(guild_id)
     pending_orders = [row for row in orders.pending() if row["guild_id"] == guild_key]
     support = [row for row in orders.pending_support(limit=50) if row["guild_id"] == guild_key]
-    city_claims = [row for row in city_run.pending_claims() if row["guild_id"] == guild_key]
     raffle = [row for row in raffles.pending(limit=50) if row["guild_id"] == guild_key]
     rewards = [row for row in services.pending_rewards(limit=50) if row["guild_id"] == guild_key]
     actions = [row for row in services.pending_actions(limit=50) if row["guild_id"] == guild_key]
@@ -2293,12 +2168,9 @@ def live_queue_snapshot(guild_id):
     for row in actions:
         add("action", row, f"Customer help #{row['id']} • {row['customer_name']}",
             ACTION_LABELS.get(row["action_type"], row["action_type"]), "💬", 1)
-    for row in city_claims:
-        add("city_run", row, f"City Run claim #{row['id']} • {row['customer_name']}",
-            row["reward_name"], "🏁", 2)
     for row in rewards:
         add("reward", row, f"Reward request #{row['id']} • {row['customer_name']}",
-            f"{row['reward_name']} • {int(row['points_cost'])} stickers", "🎁", 3)
+            f"{row['reward_name']} • {int(row['points_cost'])} points", "🎁", 3)
     for row in raffle:
         add("raffle", row, f"Raffle payment #{row['id']} • {row['customer_name']}",
             f"Numbers {row['numbers']} • {money(row['total_price'])}", "🎟️", 3)
@@ -2394,8 +2266,6 @@ class LiveQueueSelect(discord.ui.Select):
             embed, view = delivery_order_embed(row), DeliveryOrderView(row["id"])
         elif kind == "support":
             embed, view = support_request_embed(row), SupportRequestView(row["id"])
-        elif kind == "city_run":
-            embed, view = city_run_claim_embed(row), CityRunClaimView(row["id"])
         elif kind == "raffle":
             embed, view = raffle_request_embed(row), RaffleRequestView(row["id"])
         elif kind == "reward":
@@ -2500,57 +2370,8 @@ class LegacyStaffPanel(discord.ui.View):
                 "🧰 **Staff & Tools**", view=StaffCommandView(), ephemeral=True)
 
 
-def city_run_claim_embed(row):
-    status = str(row["status"]).replace("_", " ").title()
-    colour = (discord.Colour.orange() if row["status"] == "pending" else
-              discord.Colour.green() if row["status"] == "fulfilled" else
-              discord.Colour.red())
-    embed = discord.Embed(
-        title=("Reward Awaiting Staff" if row["status"] == "pending" else "Reward Issued" if row["status"] == "fulfilled" else "Reward Cancelled"),
-        description=(f"**Customer:** {discord.utils.escape_markdown(row['customer_name'])}\n"
-                     f"**Reward:** {discord.utils.escape_markdown(row['reward_name'])}\n"
-                     f"**Status:** {status}"),
-        colour=colour,
-    )
-    embed.add_field(name="Verified collection reward",
-                    value=discord.utils.escape_markdown(row["reward_description"]), inline=False)
-    embed.set_footer(text=f"SNR Buns • City Run • Claim #{int(row['id'])}")
-    return embed
 
 
-class CityRunClaimView(discord.ui.View):
-    def __init__(self, claim_id):
-        super().__init__(timeout=None)
-        self.claim_id = int(claim_id)
-        fulfilled = discord.ui.Button(
-            label="Reward Given", emoji="✅", style=discord.ButtonStyle.success,
-            custom_id=f"snr:city-run:{self.claim_id}:fulfilled")
-        cancelled = discord.ui.Button(
-            label="Cancel Claim", emoji="✖️", style=discord.ButtonStyle.danger,
-            custom_id=f"snr:city-run:{self.claim_id}:cancelled")
-
-        async def resolve(interaction, target):
-            if not await require_staff(interaction):
-                return
-            try:
-                row = city_run.resolve_claim(
-                    self.claim_id, target, str(interaction.user.id), str(interaction.user))
-            except ValueError as exc:
-                await interaction.response.send_message(f"❌ {exc}", ephemeral=True)
-                return
-            await interaction.response.edit_message(
-                content=None, embed=city_run_claim_embed(row), view=None)
-
-        async def fulfil_callback(interaction):
-            await resolve(interaction, "fulfilled")
-
-        async def cancel_callback(interaction):
-            await resolve(interaction, "cancelled")
-
-        fulfilled.callback = fulfil_callback
-        cancelled.callback = cancel_callback
-        self.add_item(fulfilled)
-        self.add_item(cancelled)
 
 
 def pack_claim_embed(row):
@@ -2558,8 +2379,8 @@ def pack_claim_embed(row):
     embed.description = (f"Customer: **{discord.utils.escape_markdown(row['customer_name'])}**\n"
                          "Reward: **1 pack containing 2 trading cards**\n"
                          f"Status: **{row['status']}**\n"
-                         "The customer’s stickers stay unchanged while pending. Hand over the reward first, then confirm. "
-                         "Confirming deducts **4 stickers only**. Extra stickers are kept. Cancelling leaves their stickers unchanged.")
+                         "The customer’s points stay unchanged while pending. Hand over the reward first, then confirm. "
+                         "Confirming deducts **4 points only**. Extra points are kept. Cancelling leaves their points unchanged.")
     return embed
 
 
@@ -2585,10 +2406,10 @@ class PackClaimView(discord.ui.View):
                     await interaction.followup.send(str(exc), ephemeral=True)
                     return
                 await interaction.followup.send(
-                    (f"Reward marked as handed over. **{int(row['points_used'])} stickers used** and "
-                     f"**{int(row['remaining_points'])} stickers remain**."
+                    (f"Reward marked as handed over. **{int(row['points_used'])} points used** and "
+                     f"**{int(row['remaining_points'])} points remain**."
                      if target == 'fulfilled' else
-                     'Cancelled. The customer’s stickers were not changed.'), ephemeral=True)
+                     'Cancelled. The customer’s points were not changed.'), ephemeral=True)
                 # Also update the canonical alert if this action came from the pending-request list.
                 try:
                     await interaction.message.edit(embed=pack_claim_embed(row), view=None)
@@ -2694,12 +2515,12 @@ def delivery_order_embed(row):
     breakdown.append(f"Final total: **{money(row['price'])}**")
     embed.add_field(name='Price Breakdown', value="\n".join(breakdown), inline=False)
     embed.add_field(name='Rewards After Payment',
-                    value=f"{loyalty} City Run sticker(s) added when payment is confirmed.",
+                    value=f"{loyalty} loyalty point(s) added when payment is confirmed.",
                     inline=True)
     if fulfillment == 'instore':
-        embed.add_field(name='💳 In Store', value='**Customer is ordering at the SNR Buns counter**', inline=False)
+        embed.add_field(name='💳 In Store', value='**Customer is ordering at the Casey’s Diner counter**', inline=False)
     elif fulfillment == 'pickup':
-        embed.add_field(name='🛍️ Collection', value='**Customer will collect from SNR Buns**', inline=False)
+        embed.add_field(name='🛍️ Collection', value='**Customer will collect from Casey’s Diner**', inline=False)
     else:
         embed.add_field(
             name='📍 Postal / Delivery Location',
@@ -2912,15 +2733,15 @@ class DeliveryOrderView(discord.ui.View):
         elif target == 'arrived':
             response = '📍 Marked Driver Has Arrived. The customer’s webpage is alerting them that you are outside.'
         elif target == 'ready_for_pickup':
-            response = '🛍️ Marked Ready for Collection. The customer’s webpage is alerting them to come to SNR Buns.'
+            response = '🛍️ Marked Ready for Collection. The customer’s webpage is alerting them to come to Casey’s Diner.'
         elif target == 'paid':
             completed_word = ('Served in store' if row.get('fulfillment_type') == 'instore' else 'Collected' if (row.get('fulfillment_type') or 'delivery') == 'pickup'
                               else 'Delivered')
             response = (f'✅ {completed_word} and payment confirmed for {sum(item["quantity"] for item in orders.items(row))} deal(s). '
-                        'Sales, finance and City Run stickers are updated.')
+                        'Sales, finance and loyalty points are updated.')
         elif target == 'wasted_journey':
             response = ('⚠️ Wasted Journey recorded. £500 is now owed on the customer’s webpage and name, '
-                        'and new deliveries are blocked. No sale or City Run stickers were added.')
+                        'and new deliveries are blocked. No sale or loyalty points were added.')
         else:
             response = 'Order cancelled. No sale or rewards were added. The customer’s webpage has been updated.'
         await interaction.followup.send(response, ephemeral=True)
@@ -3060,8 +2881,8 @@ def account_created_embed(row):
     embed.add_field(name='Customer', value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name='Status', value='**ACTIVE NOW**', inline=True)
     embed.description = (
-        'The customer created their own SNR account on the website. '
-        'No staff approval is needed and the account starts with zero City Run stickers.'
+        'The customer created their own Casey’s Diner account on the website. '
+        'No staff approval is needed and the account starts with zero loyalty points.'
     )
     embed.set_footer(text='Password and memorable answer are securely hashed and never shown')
     return embed
@@ -3142,39 +2963,6 @@ async def show_account_requests(interaction):
         )
 
 
-@tasks.loop(seconds=2)
-async def notify_city_run_claims():
-    if not bot.is_ready():
-        return
-    city_run.current()  # Apply a configured season deadline even when nobody visits the page.
-    for event in city_run.pending_events()[:20]:
-        try:
-            channel = await routed_alert_channel(event, "city_run_claims")
-            if not channel or channel.permissions_for(channel.guild.default_role).view_channel:
-                continue
-            from city_notifications import event_style
-            title, colour = event_style(event['event_key'])
-            embed = discord.Embed(title=title,
-                description=discord.utils.escape_markdown(event['description'])[:4096], colour=colour)
-            embed.add_field(name="Recorded (UTC)", value=event['created_at'][:19].replace('T', ' '), inline=False)
-            embed.set_footer(text=f"SNR Buns • City Run • Event #{event['id']}")
-            message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-            city_run.mark_event_sent(event['id'], message.id)
-        except Exception:
-            logging.exception("City Run event delivery failed; retained for retry")
-    for row in city_run.pending_claims(unsent=True)[:20]:
-        try:
-            channel = await routed_alert_channel(row, "city_run_claims")
-            if not channel:
-                logging.warning('City Run claim channel is unavailable or belongs to another server: %s', row['id'])
-                continue
-            mention, allowed = staff_ping(channel)
-            content = mention or None
-            message = await channel.send(content=content, embed=city_run_claim_embed(row),
-                                         view=CityRunClaimView(row['id']), allowed_mentions=allowed)
-            city_run.mark_claim_notified(row['id'], message.id)
-        except Exception:
-            logging.exception('City Run claim alert delivery failed; will retry: %s', row['id'])
 
 
 @tasks.loop(seconds=10)
@@ -3373,7 +3161,7 @@ async def on_guild_channel_update(before, after):
 
 @bot.tree.command(name="snrhub_new_staff_setup", description="Owner: set automatic New Staff access to staff channels and general chat.")
 @app_commands.guild_only()
-@app_commands.describe(staff_category="The SNR staff category", general_chat="General chat new staff can read and write in", new_staff_role="Choose your New Staff role, or omit to create/reuse New Staff")
+@app_commands.describe(staff_category="The diner staff category", general_chat="General chat new staff can read and write in", new_staff_role="Choose your New Staff role, or omit to create/reuse New Staff")
 async def new_staff_setup(interaction: discord.Interaction, staff_category: discord.CategoryChannel,
                           general_chat: discord.TextChannel, new_staff_role: discord.Role | None = None):
     if not await require_owner(interaction):
@@ -3401,8 +3189,6 @@ async def on_ready() -> None:
             await onboarding.reconcile(guild)
         except (discord.HTTPException, ValueError):
             logging.exception("Could not recover missed New Staff joins for server %s", guild.id)
-    if not notify_city_run_claims.is_running():
-        notify_city_run_claims.start()
     if not notify_delivery_orders.is_running():
         notify_delivery_orders.start()
     if not notify_late_orders.is_running():
@@ -3423,8 +3209,6 @@ async def on_ready() -> None:
 async def setup_hook() -> None:
     bot.add_view(StaffPanel())
     bot.add_view(LegacyStaffPanel())
-    for row in city_run.pending_claims():
-        bot.add_view(CityRunClaimView(row['id']))
     for row in orders.pending():
         bot.add_view(DeliveryOrderView(row['id']))
     for row in orders.outstanding_fees():
@@ -3452,7 +3236,7 @@ async def setup_hook() -> None:
         await bot.tree.sync()
 
 
-@bot.tree.command(name="snrhub_panel", description="Owner: post the permanent SNR staff control panel.")
+@bot.tree.command(name="snrhub_panel", description="Owner: post the permanent diner staff control panel.")
 async def snr_panel(interaction: discord.Interaction) -> None:
     if not await require_owner(interaction):
         return
@@ -3493,7 +3277,6 @@ async def snr_create_channels(interaction: discord.Interaction) -> None:
         "new_accounts": "snr-new-accounts",
         "active_orders": "snr-active-deliveries",
         "completed_orders": "snr-completed-deliveries",
-        "city_run_claims": "snr-city-run-claims",
         "raffle_requests": "snr-raffle-requests",
         "customer_help": "snr-customer-help",
         "reward_requests": "snr-reward-requests",
@@ -3521,30 +3304,11 @@ async def snr_create_channels(interaction: discord.Interaction) -> None:
     made = ", ".join(created) if created else "No new channels were needed; existing SNR channels were reused."
     await interaction.followup.send(
         "✅ **SNR channels are ready and linked.**\n" + made +
-        "\n\nDelivery, account, raffle, reward, City Run and review alerts now route separately.",
+        "\n\nDelivery, account, raffle, reward and review alerts now route separately.",
         ephemeral=True,
     )
 
 
-@bot.tree.command(name='snrhub_city_run_claims_setup', description='Owner: use this private channel for City Run reward claims.')
-async def city_run_claims_setup(interaction: discord.Interaction):
-    if not is_owner(interaction):
-        await interaction.response.send_message(f'{OWNER_ROLE_NAME} only.', ephemeral=True)
-        return
-    channel = interaction.channel
-    if not isinstance(channel, discord.TextChannel) or (GUILD_ID and interaction.guild_id != GUILD_ID):
-        await interaction.response.send_message('Use a private text channel in your configured staff server.', ephemeral=True)
-        return
-    permissions = channel.permissions_for(channel.guild.me)
-    if channel.permissions_for(channel.guild.default_role).view_channel or not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
-        await interaction.response.send_message('Choose a private staff channel where this bot can view, send messages and embed links.', ephemeral=True)
-        return
-    alert_channels.configure(
-        'city_run_claims', channel.id, channel.guild.id,
-        interaction.user.id, str(interaction.user))
-    await interaction.response.send_message(
-        '✅ City Run reward claims will appear here. The website verifies each completed collection before sending a claim.',
-        ephemeral=True)
 
 
 @bot.tree.command(name='snrhub_orders_setup', description='Owner: use this private channel for website delivery orders.')
@@ -3596,7 +3360,7 @@ async def accounts_setup(interaction: discord.Interaction):
     accounts.configure_notifications(
         channel.id, channel.guild.id, interaction.user.id, str(interaction.user))
     await interaction.response.send_message(
-        '✅ New-account notifications are now separated. New SNR accounts will appear only in this channel, not Delivery Orders.',
+        '✅ New-account notifications are now separated. New Casey’s Diner accounts will appear only in this channel, not Delivery Orders.',
         ephemeral=True)
 
 
@@ -3605,26 +3369,8 @@ async def accounts_pending(interaction: discord.Interaction):
     await show_account_requests(interaction)
 
 
-@bot.tree.command(name='snrhub_city_run_end_date', description='Owner: schedule the City Run season end and customer countdown.')
-async def city_run_end_date(interaction: discord.Interaction, end_date: str):
-    if not await require_owner(interaction):
-        return
-    try:
-        value = city_run.set_end_date(end_date, str(interaction.user.id), str(interaction.user))
-    except ValueError as exc:
-        await interaction.response.send_message(str(exc), ephemeral=True)
-        return
-    await interaction.response.send_message(f"City Run will end at {value}. The customer countdown is now set.", ephemeral=True)
 
 
-@bot.tree.command(name='snrhub_city_run', description='Open the SNR City Run status and owner controls.')
-async def city_run_command(interaction: discord.Interaction):
-    if await require_staff(interaction):
-        await interaction.response.send_message(
-            embed=city_run_status_embed(),
-            view=CityRunOwnerView() if is_owner(interaction) else None,
-            ephemeral=True,
-        )
 
 
 @bot.tree.command(name='snrhub_orders_pending', description='Review website delivery orders awaiting payment.')
@@ -3694,7 +3440,7 @@ async def main() -> None:
     if not TOKEN:
         raise RuntimeError("DISCORD_TOKEN is missing. Add it to your environment variables.")
     server = start_web_server(db, PORT)
-    print(f"SNR Members website listening on port {PORT}")
+    print(f"Casey’s Diner Members website listening on port {PORT}")
     try:
         await bot.start(TOKEN)
     finally:

@@ -356,7 +356,7 @@ class DeliveryStore:
             if existing:
                 if existing["birthday_mmdd"] == mmdd:
                     return self.birthday_status(key)
-                raise ValueError("Your birthday is already saved. Ask an SNR owner if it needs correcting.")
+                raise ValueError("Your birthday is already saved. Ask a diner owner if it needs correcting.")
             conn.execute("INSERT INTO customer_birthdays(customer_key,birthday_mmdd,set_at) VALUES(?,?,?)",
                          (key, mmdd, utc_now()))
             self.audit(conn, "customer_birthday_set", f"customer={key};birthday={mmdd}")
@@ -368,7 +368,7 @@ class DeliveryStore:
             suggestion = self.db.suggest_name(customer_name)
             customer = self.db.get_customer(suggestion) if suggestion else None
         if not customer:
-            raise ValueError("Customer not found. Create their SNR account first.")
+            raise ValueError("Customer not found. Create their diner account first.")
         try:
             month, day = int(month), int(day)
             date(2000, month, day)
@@ -438,9 +438,9 @@ class DeliveryStore:
         if fulfillment_type == "delivery" and not 2 <= len(postal) <= 80:
             raise ValueError("Enter a postal or clear delivery location between 2 and 80 characters.")
         if fulfillment_type == "pickup":
-            postal = "SNR Buns — customer collection"
+            postal = "Casey’s Diner — customer collection"
         elif fulfillment_type == "instore":
-            postal = "SNR Buns — customer at counter"
+            postal = "Casey’s Diner — customer at counter"
         if not 10 <= len(request_key) <= 160:
             raise ValueError("Please reopen your account and try again.")
         if len(notes) > 200:
@@ -448,7 +448,7 @@ class DeliveryStore:
         items, units = [], 0
         for deal_key, raw_quantity in quantities.items():
             if deal_key not in DEALS:
-                raise ValueError("Choose only available SNR deals.")
+                raise ValueError("Choose only available diner deals.")
             try:
                 quantity = int(raw_quantity)
             except (TypeError, ValueError):
@@ -478,7 +478,7 @@ class DeliveryStore:
             if fee:
                 raise ValueError(
                     f"A £{int(fee['amount']):,} Wasted Journey fee is outstanding on your account. "
-                    "Please pay SNR staff before placing another delivery."
+                    "Please pay diner staff before placing another delivery."
                 )
             pending = conn.execute("""SELECT * FROM web_delivery_orders WHERE customer_key=?
                 AND status IN ('pending','accepted','on_way','arrived','ready_for_pickup','processing')""", (key,)).fetchone()
@@ -486,11 +486,11 @@ class DeliveryStore:
                 return dict(pending)
             config = conn.execute("SELECT * FROM web_delivery_settings WHERE id=1").fetchone()
             if not config:
-                raise ValueError("Online delivery is being set up. Please contact SNR Buns.")
+                raise ValueError("Online delivery is being set up. Please contact Casey’s Diner.")
             service = conn.execute("SELECT mode FROM web_service_mode WHERE id=1").fetchone()
             service_mode = service["mode"] if service else "open"
             if service_mode == "closed":
-                raise ValueError("SNR Buns is currently closed. Please try again when we reopen.")
+                raise ValueError("Casey’s Diner is currently closed. Please try again when we reopen.")
             if fulfillment_type == "delivery" and service_mode in ("pickup_only", "delivery_paused"):
                 raise ValueError("Deliveries are currently paused. Pickup ordering is still open.")
             customer = conn.execute("SELECT * FROM customers WHERE customer_key=?", (key,)).fetchone()
@@ -536,7 +536,7 @@ class DeliveryStore:
                 elif voucher["voucher_kind"] == "fixed":
                     voucher_discount = min(max(0, subtotal - discount_amount - birthday_discount), int(voucher["amount"]))
                 else:
-                    raise ValueError("Use that reward with SNR staff in store.")
+                    raise ValueError("Use that reward with diner staff in store.")
             total = subtotal - discount_amount - birthday_discount - voucher_discount + delivery_fee
             cursor = conn.execute("""INSERT INTO web_delivery_orders
                 (customer_key,customer_name,deal_key,deal_name,price,postal,request_key,created_at,
@@ -561,7 +561,7 @@ class DeliveryStore:
 
     def create_authenticated(self, customer_key, deal_key, postal, request_key):
         if deal_key not in DEALS:
-            raise ValueError("Choose one of the available SNR deals.")
+            raise ValueError("Choose one of the available diner deals.")
         return self.create_cart_authenticated(customer_key, {deal_key: 1}, postal, request_key)
 
     def summary(self, customer_key, limit=5):
@@ -746,7 +746,7 @@ class DeliveryStore:
         if pickup and status == "pending":
             text = f"Estimated {10 if busy else 5}–{20 if busy else 10} minutes • queue position {position}"
         if row.get("fulfillment_type") == "instore" and status == "pending":
-            text = "Your order is with the counter. Please pay SNR staff."
+            text = "Your order is with the counter. Please pay diner staff."
         return {"queue_position": position, "eta_text": text}
 
     def unnotified_reviews(self, limit=20):

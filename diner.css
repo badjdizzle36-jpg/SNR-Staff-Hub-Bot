@@ -1,0 +1,96 @@
+:root {
+  --diner-paper: #fff8ee;
+  --diner-cream: #f4ecd9;
+  --diner-red: #d43b37;
+  --diner-teal: #3db6af;
+  --diner-ink: #332c26;
+  --gold: #116d68;
+  --cream: var(--diner-ink);
+  --muted: #62564e;
+  color-scheme: light;
+}
+body.diner-shell, body.diner-auth-shell, body.customer-shell {
+  background: var(--diner-cream);
+  color: var(--diner-ink);
+  font-family: Arial, sans-serif;
+}
+body::before {
+  content: "";
+  display: block;
+  height: 14px;
+  background: repeating-linear-gradient(90deg, var(--diner-red) 0 30px, var(--diner-cream) 30px 60px);
+}
+.diner-auth-shell .wrap { width: min(90%, 500px); padding: 20px 0 42px; }
+.diner-auth-shell .diner-auth, .diner-shell .card {
+  background: var(--diner-paper);
+  border: 4px solid var(--diner-red);
+  border-radius: 24px;
+  box-shadow: 0 10px var(--diner-teal);
+  color: var(--diner-ink);
+}
+.diner-auth-shell .diner-auth { padding: clamp(20px, 7vw, 40px) clamp(16px, 7.5vw, 42px); }
+.diner-brand { text-align: center; margin: 0 auto 24px; }
+.diner-brand strong {
+  display: block;
+  color: var(--diner-red);
+  text-shadow: 2px 2px var(--diner-teal);
+  font: 950 clamp(34px, 9vw, 58px)/1 Arial, sans-serif;
+  letter-spacing: -.045em;
+}
+.diner-brand span { display: block; margin-top: 10px; color: #117b75; font-weight: 850; letter-spacing: .29em; }
+.diner-brand p { margin: 14px 0 0; font-size: .76rem; letter-spacing: .16em; }
+.diner-auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 22px; }
+.diner-auth-tabs a {
+  display: grid; place-items: center; min-height: 44px;
+  border: 2px solid var(--diner-red); border-radius: 13px;
+  color: #ad2623; font-weight: 750; text-transform: uppercase; text-decoration: none;
+}
+.diner-auth-tabs a[aria-current="page"] { background: #bd302c; color: white; }
+.diner-auth form { display: grid; gap: 8px; }
+.diner-auth label { margin-top: 8px; font-weight: 750; }
+.diner-auth input, .diner-auth select {
+  min-height: 50px; padding: 10px 13px; width: 100%;
+  border: 2px solid #269d96; border-radius: 13px; font-size: 16px;
+}
+.diner-auth form button { margin-top: 15px; min-height: 50px; text-transform: uppercase; }
+.diner-recovery { margin-top: 14px; font-size: .9rem; }
+.diner-recovery form { margin-top: 12px; }
+.diner-home-link { display: block; margin: 22px 0; text-align: center; color: #ad2623; font-weight: 850; text-transform: uppercase; }
+.diner-welcome { text-align: center; font-size: .9rem; color: #686057; margin-bottom: 0; }
+.diner-home { text-align: center; }
+.customer-shell .wrap { width: min(100%, 760px); }
+.customer-shell .quick-hub { background: var(--diner-paper); color: var(--diner-ink); border: 2px solid var(--diner-red); border-radius: 18px; }
+.customer-shell .quick-app-head { position: relative; top: auto; background: var(--diner-paper); border-bottom: 2px solid var(--diner-red); }
+.customer-shell .quick-brand strong { color: #ad2623; text-shadow: 1px 1px #75d0c9; }
+.customer-shell .quick-brand small, .customer-shell .quick-welcome .name, .customer-shell .quick-welcome .name em { color: #195b57; }
+.customer-shell .quick-welcome { padding-top: 16px; }
+.customer-shell .quick-hub>.app-tabs { width: min(100%, 760px); background: var(--diner-paper); border-top: 2px solid var(--diner-red); box-shadow: 0 -3px 15px #332c2625; }
+.customer-shell .quick-hub .app-tab { color: var(--diner-ink); }
+.customer-shell .quick-hub .app-tab[aria-selected="true"] { color: white; background: #aa2a28; }
+.customer-shell .member-actions button, .customer-shell .member-actions button+button {
+  aspect-ratio: auto; min-height: 64px; padding: 12px; background: #186e69;
+  color: white; border: 1px solid #186e69; box-shadow: none;
+}
+.customer-shell .member-actions button span, .customer-shell .member-actions button small {
+  position: static; opacity: 1; color: inherit; text-shadow: none; font-size: inherit;
+}
+.customer-shell .member-actions button small { font-size: .82rem; }
+.customer-shell .unified-card, .customer-shell .unified-card.vip-black {
+  background: linear-gradient(145deg, #12605b, #123935);
+  border: 2px solid #3db6af;
+  box-shadow: 0 5px 0 var(--diner-teal);
+}
+.customer-shell .card-reward { background: var(--diner-paper); color: #174d49; width: auto; }
+.customer-shell .quick-hub :is(.app-page,.section-drawer,.app-page-title,.quick-more-page,.quick-action,.quick-metrics>div,.deal-list,.history,.sale,.action-centre,.compact-info,.voucher,.stat,.deal-choice,.loyalty-tier),
+.notice {
+  background: var(--diner-paper);
+  border-color: #9cc7be;
+  color: var(--diner-ink);
+  box-shadow: none;
+}
+.customer-shell .muted, .diner-shell .muted { color: #5e554e; }
+.customer-shell button:disabled { opacity: .55; }
+body input, body select, body textarea { background: white; color: var(--diner-ink); border-color: #269d96; box-shadow: none; }
+body button:not(.app-tab):not(.card-reward):not(.quick-action):not(.membership-link) { background-color: #186e69; background-image: none; color: white; }
+body a.back { color: #ad2623; }
+body :focus-visible { outline: 3px solid #8d2320; outline-offset: 3px; }

@@ -10,10 +10,9 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from city_run import award_tokens_for_sale, ensure_city_run_schema, reverse_tokens_for_sales
 
 
-# Production costs supplied by SNR Buns management. Bulk prices are converted
+# Production costs supplied by Casey’s Diner management. Bulk prices are converted
 # to a single-item cost before averages are calculated.
 FOOD_COSTS = {
     "Burger": 7.70,
@@ -72,12 +71,12 @@ class Deal:
 
 
 DEALS: dict[str, Deal] = {
-    "quick_fix": Deal("quick_fix", "SNR Quick Fix", 150, 1, 1, 0, 0),
-    "happy_meal": Deal("happy_meal", "SNR Happy Meal", 300, 2, 2, 0, 0),
-    "sweet_treat": Deal("sweet_treat", "SNR Sweet Treat Deal", 400, 5, 0, 0, 0, "5 desserts"),
-    "mega_deal": Deal("mega_deal", "SNR Mega Deal", 500, 4, 4, 1, 0),
-    "blue_light": Deal("blue_light", "SNR Blue Light Deal", 600, 8, 8, 0, 0),
-    "share_box": Deal("share_box", "SNR Share Box", 1200, 10, 10, 2, 0),
+    "quick_fix": Deal("quick_fix", "Quick Fix", 150, 1, 1, 0, 0),
+    "happy_meal": Deal("happy_meal", "Happy Meal", 300, 2, 2, 0, 0),
+    "sweet_treat": Deal("sweet_treat", "Sweet Treat Deal", 400, 5, 0, 0, 0, "5 desserts"),
+    "mega_deal": Deal("mega_deal", "Mega Deal", 500, 4, 4, 1, 0),
+    "blue_light": Deal("blue_light", "Blue Light Deal", 600, 8, 8, 1, 0),
+    "share_box": Deal("share_box", "Share Box", 1200, 10, 10, 2, 0),
 }
 
 VIP_LEVELS = {
@@ -86,11 +85,13 @@ VIP_LEVELS = {
     "Silver": {"minimum_sales": 25, "bonus_points": 0, "bonus_tickets": 0, "delivery_fee": 75, "emoji": "🥈"},
     "Gold": {"minimum_sales": 50, "bonus_points": 1, "bonus_tickets": 0, "delivery_fee": 50, "emoji": "🥇"},
     "Platinum": {"minimum_sales": 100, "bonus_points": 1, "bonus_tickets": 0, "delivery_fee": 25, "emoji": "💎"},
-    "SNR VIP": {"minimum_sales": 200, "bonus_points": 2, "bonus_tickets": 0, "delivery_fee": 0, "emoji": "👑"},
+    "Diner VIP": {"minimum_sales": 200, "bonus_points": 2, "bonus_tickets": 0, "delivery_fee": 0, "emoji": "👑"},
 }
 
 
 def vip_level_for_sales(lifetime_sales: int, override: str | None = None) -> dict[str, Any]:
+    if override == "SNR VIP":
+        override = "Diner VIP"
     if override in VIP_LEVELS:
         name = override
     else:
@@ -140,12 +141,6 @@ class SNRDatabase:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         return conn
-
-    def _city_run_active(self) -> bool:
-        with self.connect() as conn:
-            return bool(conn.execute(
-                "SELECT 1 FROM city_run_campaigns WHERE status='active' ORDER BY id DESC LIMIT 1"
-            ).fetchone())
 
     def _initialize(self) -> None:
         with self.connect() as conn:
@@ -279,9 +274,6 @@ class SNRDatabase:
                    WHERE reward_type='golden_jackpot' AND status='unclaimed'""",
                 (utc_now(),),
             )
-            # City Run is seeded in draft mode. It cannot issue packs until an
-            # owner has configured every rarity and reward, then activates it.
-            ensure_city_run_schema(conn, utc_now())
 
     def customer_names(self) -> list[str]:
         with self.connect() as conn:
@@ -337,6 +329,8 @@ class SNRDatabase:
         return vip_level_for_sales(int(customer["lifetime_sales"]), customer["vip_override"])
 
     def set_vip_override(self, name: str, level: str | None, staff_id: str, staff_name: str) -> dict[str, Any]:
+        if level == "SNR VIP":
+            level = "Diner VIP"
         if level in ("", "Automatic"):
             level = None
         if level is not None and level not in VIP_LEVELS:
@@ -424,9 +418,6 @@ class SNRDatabase:
         customer = conn.execute(
             "SELECT * FROM customers WHERE customer_key=?", (sale["customer_key"],)
         ).fetchone()
-        city_award = conn.execute(
-            "SELECT amount FROM city_run_token_ledger WHERE source_key=?", (f"sale:{sale['id']}",)
-        ).fetchone()
         return {
             "transaction_id": sale["transaction_id"],
             "customer": {**dict(customer), "membership": self.membership(customer)},
@@ -440,7 +431,6 @@ class SNRDatabase:
             "tickets_issued_in_cycle": 0,
             "loyalty_awarded": int(sale["loyalty_points"]),
             "tickets_awarded": 0,
-            "city_run_reveals_awarded": int(city_award["amount"]) if city_award else 0,
         }
 
     def record_sale(
@@ -469,13 +459,7 @@ class SNRDatabase:
             shown = customer["display_name"]
 
             vip = vip_level_for_sales(int(customer["lifetime_sales"]) + 1, customer["vip_override"])
-            city_run_active = bool(conn.execute(
-                "SELECT 1 FROM city_run_campaigns WHERE status='active' ORDER BY id DESC LIMIT 1"
-            ).fetchone())
-            earned_stickers = deal.loyalty_points + int(vip["bonus_points"])
-            # Once City Run is live, qualifying meals award City Run stickers
-            # only; legacy account points no longer increase.
-            sale_points = 0 if city_run_active else earned_stickers
+            sale_points = deal.loyalty_points + int(vip["bonus_points"])
             sale_tickets = 0
             previous_points_total = int(customer["loyalty_points"])
             new_points_total = previous_points_total + sale_points
@@ -519,10 +503,7 @@ class SNRDatabase:
             )
             updated = conn.execute("SELECT * FROM customers WHERE customer_key = ?", (key,)).fetchone()
             if int(updated["loyalty_points"]) != new_points_total:
-                raise RuntimeError("The sale was stopped because its City Run stickers did not save.")
-            city_run_reveals_awarded = award_tokens_for_sale(
-                conn, sale_id, key, shown, (1 if deal.key == "blue_light" else earned_stickers) if city_run_active else 0, now
-            )
+                raise RuntimeError("The sale was stopped because its loyalty points did not save.")
 
         return {
             "transaction_id": transaction_id,
@@ -536,11 +517,9 @@ class SNRDatabase:
             "jackpot_cycle": 0,
             "tickets_issued_in_cycle": 0,
             "loyalty_awarded": sale_points,
-            "city_run_stickers_awarded": city_run_reveals_awarded,
             "loyalty_before": previous_points_total,
             "loyalty_after": new_points_total,
             "tickets_awarded": 0,
-            "city_run_reveals_awarded": city_run_reveals_awarded,
         }
 
     def record_sale_quantity(
@@ -559,8 +538,8 @@ class SNRDatabase:
             for index in range(amount)]
         total_points = sum(int(result["loyalty_awarded"]) for result in results)
         base_points = DEALS[deal_key].loyalty_points * amount
-        if not self._city_run_active() and total_points < base_points:
-            raise RuntimeError("The full quantity City Run sticker reward was not recorded.")
+        if total_points < base_points:
+            raise RuntimeError("The full quantity loyalty point reward was not recorded.")
         return {
             **results[-1],
             "quantity": amount,
@@ -570,10 +549,6 @@ class SNRDatabase:
             "loyalty_after": int(results[-1]["loyalty_after"]),
             "base_loyalty_awarded": base_points,
             "membership_loyalty_awarded": total_points - base_points,
-            # Aggregate City Run reveal credits across every item in the batch;
-            # the last row alone would under-report 2×/3× Share Box purchases.
-            "city_run_stickers_awarded": sum(int(result.get("city_run_stickers_awarded", 0)) for result in results),
-            "city_run_reveals_awarded": sum(int(result.get("city_run_reveals_awarded", 0)) for result in results),
             "tickets_awarded": 0,
             "jackpot_won": False,
             "jackpot_reward_codes": [],
@@ -640,9 +615,6 @@ class SNRDatabase:
             food = sum(int(row["food"]) for row in rows)
             drinks = sum(int(row["drinks"]) for row in rows)
             now = utc_now()
-            city_run_reveals_removed = reverse_tokens_for_sales(
-                conn, wanted_ids, now, str(staff_id)
-            )
             conn.execute(f"""UPDATE sales SET voided=1,void_reason='Owner undid mistaken counter sale',
                 voided_at=?,voided_by=? WHERE id IN ({marks})""", [now, str(staff_id), *wanted_ids])
             conn.execute("""UPDATE customers SET
@@ -671,15 +643,13 @@ class SNRDatabase:
                             "customer": rows[0]["customer_name"], "quantity": quantity,
                             "points_removed": points, "tickets_removed": tickets,
                             "jackpot_positions_rewound": rewound,
-                            "invalid_pack_claims_cancelled": cancelled_claims,
-                            "city_run_reveals_removed": city_run_reveals_removed}), now))
+                            "invalid_pack_claims_cancelled": cancelled_claims}), now))
         customer = self.get_customer(rows[0]["customer_name"])
         return {"customer": customer, "deal_name": rows[0]["deal_name"], "quantity": quantity,
                 "revenue": revenue, "points_removed": points, "tickets_removed": tickets,
                 "transaction_ids": [row["transaction_id"] for row in rows],
                 "jackpot_positions_rewound": rewound,
-                "invalid_pack_claims_cancelled": cancelled_claims,
-                "city_run_reveals_removed": city_run_reveals_removed}
+                "invalid_pack_claims_cancelled": cancelled_claims}
 
     def get_customer(self, name: str) -> dict[str, Any] | None:
         key = normalize_name(name)
@@ -910,49 +880,42 @@ def birdy_post(kind: str, deal_key: str | None = None, winner: str | None = None
         d = DEALS[deal_key]
         reward_lines = []
         if d.loyalty_points:
-            sticker_word = "sticker" if d.loyalty_points == 1 else "stickers"
-            reward_lines.append(f"🏁 {d.loyalty_points} City Run {sticker_word}")
+            point_word = "point" if d.loyalty_points == 1 else "points"
+            reward_lines.append(f"🏁 {d.loyalty_points} loyalty {point_word}")
         return (
-            "🍔 SNR BUNS IS OPEN! 🍔\n\n"
+            "🍔 CASEY’S DINER IS OPEN! 🍔\n\n"
             f"🔥 {d.name.upper()} 🔥\n"
             f"{d.item_summary.upper()}\n"
             f"ONLY £{d.price:,}\n\n"
             f"{'\n'.join(reward_lines)}\n\n"
-            "Head down to SNR Buns or call us to order."
+            "Head down to Casey’s Diner or call us to order."
         )
     if kind == "open":
         return (
-            "🍔🔥 SNR BUNS IS OPEN! 🔥🍔\n\n"
+            "🍔🔥 CASEY’S DINER IS OPEN! 🔥🍔\n\n"
             "Fresh food, cold drinks and proper deals are ready now.\n\n"
-            "Qualifying meals earn City Run stickers for your collection. 🏁\n\n"
-            "Hungry? Head down or call SNR Buns to order!"
+            "Qualifying meals earn loyalty points with Casey’s Diner.\n\n"
+            "Hungry? Head down or call Casey’s Diner to order!"
         )
     if kind == "loyalty":
-        return (
-            "🏁🍔 SNR CITY RUN IS COMING 🍔🏁\n\n"
-            "Purchase SNR meal deals to collect City Run stickers. Every sticker gives you one secure "
-            "digital business reveal on the SNR City Run board.\n\n"
-            "Complete business routes for RP food, cash and VIP rewards—and collect all 38 businesses "
-            "for a chance to claim the grand-prize vehicle.\n\n"
-            "Log in to your SNR account to follow your collection."
-        )
+        return "Earn loyalty points on qualifying meals and see your balance in your Casey’s Diner account."
     if kind == "delivery":
         return (
-            "🚗🍔 SNR BUNS DELIVERIES ARE AVAILABLE! 🍔🚗\n\n"
-            "Hungry but can’t get to the restaurant? Log in through the SNR Buns customer webpage, choose your deal and enter your postal.\n\n"
+            "🚗🍔 CASEY’S DINER DELIVERIES ARE AVAILABLE! 🍔🚗\n\n"
+            "Hungry but can’t get to the restaurant? Log in through the Casey’s Diner customer webpage, choose your deal and enter your postal.\n\n"
             "Fresh food • Cold drinks • Fast service\n\n"
-            "Pay on delivery — your City Run stickers update after staff confirm payment."
+            "Pay on delivery — your loyalty points update after staff confirm payment."
         )
     if kind == "catering":
         return (
             "🎉🍔 NEED FOOD FOR YOUR EVENT? 🍔🎉\n\n"
-            "SNR Buns offers catering for parties, car meets, business events and celebrations around the city.\n\n"
-            "Contact us through Birdy or call SNR Buns to discuss your event!"
+            "Casey’s Diner offers catering for parties, car meets, business events and celebrations around the city.\n\n"
+            "Contact us through Birdy or call Casey’s Diner to discuss your event!"
         )
     if kind == "hiring":
         return (
-            "🍔📋 SNR BUNS IS HIRING! 📋🍔\n\n"
+            "🍔📋 CASEY’S DINER IS HIRING! 📋🍔\n\n"
             "We’re looking for reliable, active and professional people to join the team.\n\n"
-            "Experience is preferred. Contact SNR Buns to apply!"
+            "Experience is preferred. Contact Casey’s Diner to apply!"
         )
     raise ValueError("Unknown Birdy post type.")

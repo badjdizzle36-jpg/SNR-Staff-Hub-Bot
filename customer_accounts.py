@@ -277,7 +277,7 @@ class Accounts:
             customer = self.db._ensure_customer(conn, name)
             route = self._alert_channel(conn)
             if not route:
-                raise ValueError('Website account notifications are being set up. Please ask SNR staff.')
+                raise ValueError('Website account notifications are being set up. Please ask diner staff.')
             account = conn.execute('SELECT password_hash FROM customer_accounts WHERE customer_key=?', (key,)).fetchone()
             if account and account['password_hash']:
                 raise ValueError('This name already has an account. Use Forgot Password and your memorable answer.')
