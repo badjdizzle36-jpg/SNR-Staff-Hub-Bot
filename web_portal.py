@@ -49,7 +49,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=7"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=8"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -403,6 +403,47 @@ def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str
     return f'''<section class="app-page">{heading}<div class="drawer-body" data-raffle-id="{int(raffle["id"])}" data-raffle-status="{raffle["status"]}" data-raffle-confirmed="{int(raffle["confirmed_numbers"])}"><div class="raffle-hero"><div class="label">{status_text}</div><h3>{title}</h3><p><strong>Prize: {prize}</strong><br>£{int(raffle["entry_price"]):,} per number • choose up to 10</p></div><div class="raffle-stats"><div><strong>{int(raffle["confirmed_numbers"])}</strong><br>Paid</div><div><strong>{int(raffle["pending_numbers"])}</strong><br>Reserved</div><div><strong>{int(raffle["available_numbers"])}</strong><br>Available</div></div><p><strong>My numbers:</strong> {mine_text}</p><div class="raffle-legend"><span>🟢 Your paid number</span><span>🟠 Awaiting payment</span><span>⬛ Unavailable</span></div>{action}<div class="notice"><strong>How it works</strong><br>Your chosen numbers are reserved immediately. Pay diner staff in-store, then staff will confirm your payment. Only confirmed paid numbers enter the draw.</div><script src="/raffle.js" defer></script></div></section>'''
 
 
+def benefit_copy(level):
+    points = int(level["bonus_points"])
+    fee = int(level["delivery_fee"])
+    return (f"+{points} per meal" if points else "Standard rate",
+            f"£{fee:,}" if fee else "Free")
+
+
+def membership_overview(customer, points):
+    membership = customer["membership"]
+    purchases = int(customer["lifetime_sales"])
+    current = html.escape(membership["name"])
+    bonus, delivery = benefit_copy(membership)
+    if membership["next_level"]:
+        target = int(membership["next_at"])
+        progress = max(0, min(target, purchases))
+        remaining = int(membership["remaining"])
+        noun = "purchase" if remaining == 1 else "purchases"
+        next_level = html.escape(membership["next_level"])
+        progress_info = f'''<div class="member-next">
+          <div><strong>Next tier · {next_level}</strong><span>{remaining:,} {noun} to go</span></div>
+          <progress aria-label="Progress to {next_level}" value="{progress}" max="{target}"></progress>
+          <small>{purchases:,} of {target:,} qualifying purchases</small>
+        </div>'''
+    elif membership.get("manual"):
+        progress_info = '<p class="member-tier-note">Your tier is set by diner staff.</p>'
+    else:
+        progress_info = '<p class="member-tier-note">You’ve reached the highest membership tier.</p>'
+    return f'''<section class="member-overview" aria-label="Your diner membership">
+      <div class="member-heading"><div><p class="label">CASEY’S DINER CLUB</p><h2>{current} membership</h2></div>
+        <img src="/diner-icon.png?v=brand" alt="" width="640" height="640">
+      </div>
+      <dl class="member-stats">
+        <div><dt>Loyalty points</dt><dd>{points:,}</dd></div>
+        <div><dt>Purchases</dt><dd>{purchases:,}</dd></div>
+        <div><dt>Delivery</dt><dd>{delivery}</dd></div>
+        <div><dt>Bonus points</dt><dd>{bonus}</dd></div>
+      </dl>
+      {progress_info}
+    </section>'''
+
+
 def membership_gallery(current: str) -> str:
     colours = [("#ed3037", "#6e0b14"), ("#d39a58", "#663616"), ("#dce2ec", "#596779"),
                ("#ffe69b", "#aa7620"), ("#b8dce6", "#485970"), ("#33343a", "#050507")]
@@ -412,9 +453,20 @@ def membership_gallery(current: str) -> str:
         ink = "#f7e1a6" if name in ("Regular", "Diner VIP") else "#181818"
         active = name == current
         art = f'''<svg viewBox="0 0 320 196" role="img" aria-label="{html.escape(name)} premium membership card"><defs><linearGradient id="tier-{index}" x2="1" y2="1"><stop stop-color="{light}"/><stop offset=".48" stop-color="{dark}"/><stop offset="1" stop-color="#050507"/></linearGradient><linearGradient id="metal-{index}" x2="1" y2="1"><stop stop-color="#fff5bd"/><stop offset=".45" stop-color="#b98a2e"/><stop offset="1" stop-color="#f3da84"/></linearGradient></defs><rect x="1" y="1" width="318" height="194" rx="19" fill="url(#tier-{index})" stroke="#dbc38a"/><path d="M-20 165C70 95 190 58 345 62" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="46"/><path d="M105 0L320 165M180 0L320 100" stroke="#ffffff" stroke-opacity=".07" stroke-width="18"/><text x="22" y="30" fill="{ink}" font-family="Arial,sans-serif" font-size="14" font-weight="bold" letter-spacing="2">CASEY’S DINER</text><text x="298" y="29" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="9" font-weight="bold">{html.escape(name).upper()}</text><rect x="23" y="52" width="40" height="31" rx="6" fill="url(#metal-{index})" stroke="#8c6c27"/><path d="M36 52v31m14-31v31M23 67h40" stroke="#8c6c27"/><path d="M75 61q12 7 0 14m7-18q19 11 0 22" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="round"/><text x="22" y="114" fill="{ink}" font-family="monospace" font-size="14" letter-spacing="2.5">••••  ••••  ••••  DINER</text><text x="22" y="142" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBERSHIP LEVEL</text><text x="22" y="160" fill="{ink}" font-family="Arial,sans-serif" font-size="17" font-weight="bold">{html.escape(name).upper()}</text><text x="298" y="172" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="14" font-style="italic" font-weight="bold">DINER CLUB</text><text x="22" y="180" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBER CARD</text></svg>'''
-        fee = "Free delivery" if not level["delivery_fee"] else f'£{level["delivery_fee"]} delivery'
-        tiles.append(f'''<article class="tier-tile {'tier-current' if active else ''}">{art}<h3>{html.escape(name)} {'— Your level' if active else ''}</h3><p>{level["minimum_sales"]}+ purchases</p><ul><li>{level["bonus_points"]} extra loyalty point(s) per meal deal</li><li>{fee}</li></ul></article>''')
-    return '<section class="membership-gallery"><h2>All membership cards</h2><p>Swipe to compare all six levels. Bonuses are added to each meal deal’s normal rewards. Click &amp; Collect is free at every level.</p><div class="tier-cards">' + ''.join(tiles) + '</div></section>'
+        bonus, delivery = benefit_copy(level)
+        badge = '<span class="tier-badge">Your tier</span>' if active else ''
+        minimum = level["minimum_sales"]
+        threshold = f'{minimum:,}+ purchases' if minimum else 'Starting tier'
+        tiles.append(f'''<article class="tier-tile{" tier-current" if active else ""}">
+          <div class="tier-art">{art}</div><div class="tier-info">
+            <div class="tier-title"><h3>{html.escape(name)}</h3>{badge}</div><p>{threshold}</p>
+            <dl class="tier-perks"><div><dt>Delivery</dt><dd>{delivery}</dd></div>
+              <div><dt>Bonus points</dt><dd>{bonus}</dd></div></dl>
+          </div></article>''')
+    return ('<section class="membership-gallery" aria-labelledby="tier-heading">'
+            '<h2 id="tier-heading">Membership tiers</h2>'
+            '<p>Compare delivery rates and extra loyalty points. Click &amp; Collect is free at every tier.</p>'
+            '<div class="tier-cards">' + ''.join(tiles) + '</div></section>')
 
 
 def leaderboard_section(board: dict) -> str:
@@ -448,11 +500,6 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     membership = customer["membership"]
     card_suffix = f'{int(hashlib.sha256(customer["customer_key"].encode()).hexdigest()[-8:], 16) % 10000:04d}'
     leaderboard = leaderboard_section(orders.db.monthly_leaderboard(customer["display_name"], limit=5))
-    next_text = (f'''<p class="muted">Complete {membership["remaining"]} more purchase(s) to unlock {html.escape(membership["next_level"])}.</p>'''
-                 if membership["next_level"] else '<p class="muted">You have reached your current highest membership level.</p>')
-    delivery_benefit = ("FREE delivery" if int(membership["delivery_fee"]) == 0
-                        else f'£{int(membership["delivery_fee"]):,} delivery')
-    vip = f'''<div class="stat vip-card"><div class="label">Diner Membership</div><div class="num">{membership["emoji"]} {html.escape(membership["name"])}</div><p class="vip-benefits">Every purchase earns the normal rewards <strong>plus {membership["bonus_points"]} bonus point(s)</strong>.<br>Delivery benefit: <strong>{delivery_benefit}</strong>.</p>{next_text}<small>Regular 0+ • Bronze 10+ • Silver 25+ • Gold 50+ • Platinum 100+ • Diner VIP 200+</small></div>'''
     recovery = debt + recovery
     birthday = orders.birthday_status(customer["customer_key"])
     if birthday["saved"]:
@@ -542,7 +589,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     voucher_rows = "".join(
         f'''<div class="voucher {'voucher-used' if row['status'] != 'active' else ''}"><strong>{html.escape(row['title'])}</strong><br><code>{html.escape(row['voucher_code'])}</code> · {html.escape(row['status'].title())}</div>'''
         for row in vouchers[:8]) or '<p class="muted">No vouchers yet.</p>'
-    voucher_wallet = f'''<section class="app-page quick-more-page"><h2 class="app-page-title">✨ My Existing Vouchers</h2><div class="drawer-body"><p>Previously issued vouchers stay valid.</p>{voucher_rows}</div></section>'''
+    voucher_wallet = f'''<details class="member-extra"><summary>My vouchers</summary><div class="member-extra-body">{voucher_rows}</div></details>'''
     latest_action = action_rows[0] if action_rows else None
     latest_rewards = services.reward_requests(customer["customer_key"], 1)
     latest_reward = latest_rewards[0] if latest_rewards else None
@@ -587,8 +634,18 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">{loyalty}</div>
       <div class="app-view" data-app-view="pass" id="panel-pass" role="tabpanel" aria-labelledby="tab-pass">{pass_panel(pass_state)}</div>
       <div class="app-view" data-app-view="visits" id="panel-visits" role="tabpanel" aria-labelledby="tab-visits">
-        <div class="quick-metrics"><div><small>MEMBERSHIP</small><strong>{membership["emoji"]} {html.escape(membership["name"])}</strong></div><div><small>POINTS</small><strong>{points}</strong></div><div><small>VISITS</small><strong>🍔 {int(customer["lifetime_sales"])}</strong></div></div>
-      <div class="grid">{vip}</div>{membership_gallery(membership["name"])}{voucher_wallet}{birthday_box}{leaderboard}<section class="app-page quick-more-page" id="history"><h2 class="app-page-title">📋 My Recent Visits</h2><div class="drawer-body">{recent}</div></section><form method="post" action="/logout"><input type="hidden" name="logout" value="1"><button class="secondary" type="submit">Log Out</button></form></div>
+        {membership_overview(customer, points)}
+        {membership_gallery(membership["name"])}
+        <section class="member-extras" aria-labelledby="account-details-heading">
+          <h2 id="account-details-heading">Account details</h2>
+          {voucher_wallet}{birthday_box}
+          <details class="member-extra" id="history"><summary>My recent visits</summary>
+            <div class="member-extra-body history">{recent}</div></details>
+          <details class="member-extra"><summary>Monthly leaderboard</summary>
+            <div class="member-extra-body">{leaderboard}</div></details>
+          <form method="post" action="/logout"><input type="hidden" name="logout" value="1">
+            <button class="secondary" type="submit">Log out</button></form>
+        </section>
       </div>
       <nav class="app-tabs" aria-label="Customer account pages" role="tablist">
         {tabs}
