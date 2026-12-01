@@ -33,8 +33,12 @@ document.addEventListener("DOMContentLoaded", () => {
         round = state.round;
         deadline = performance.now() + (round?.remaining || 0);
         const active = Boolean(round && !round.finished);
-        const loyaltyBalance = app.querySelector(".card-balance strong");
-        if (loyaltyBalance) loyaltyBalance.textContent = state.loyalty_points;
+        app.querySelectorAll("[data-loyalty-balance]").forEach(balance => {
+            balance.textContent = state.loyalty_points.toLocaleString("en-GB");
+        });
+        app.querySelectorAll("[data-points-cost]").forEach(option => {
+            option.disabled = Number(option.dataset.pointsCost) > state.loyalty_points;
+        });
         play.hidden = active;
         play.disabled = busy;
         play.textContent = state.played ? "Play practice round" : "Start Daily Rush";

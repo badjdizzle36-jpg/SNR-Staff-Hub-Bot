@@ -310,20 +310,8 @@ button, .back, .diner-auth form[action="/login"] button {
 
 .app-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 
-.pass-shortcut {
-  display: flex;
-  width: 100%;
-  justify-content: space-between;
-  text-align: left;
-  margin: 1rem 0;
-  padding: .7rem 1rem;
-  border: 1px solid #57cde9;
-  color: #f6f9ff;
-  background: linear-gradient(118deg, #253c56, #40293e);
-}
-.pass-shortcut small, .pass-checkout small { display: block; }
-.pass-shortcut small { color: #b7dbe9; }
-.pass-shortcut b, .pass-count {
+.pass-checkout small { display: block; }
+.pass-count {
   flex-shrink: 0;
   color: #a9efff;
   background: #142a36;
@@ -529,7 +517,6 @@ button, .back, .diner-auth form[action="/login"] button {
 .friend-search-status:empty { display: none; }
 .friend-search-status { color: #c4d5e3; }
 
-.app-tabs { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 @media (max-width: 390px) {
   .app-tab { font-size: .64rem; }
 }
@@ -573,3 +560,35 @@ button, .back, .diner-auth form[action="/login"] button {
 @media (max-width: 520px) {
   .rush-foods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+
+.rewards-hub {
+  padding: clamp(.7rem, 3vw, 1.15rem);
+  border: 1px solid #52677a;
+  border-radius: .9rem;
+  background: #172430;
+}
+.rewards-hub > h2 { margin: 0 0 .7rem; color: #ffdfb2; }
+.rewards-points {
+  border: 1px solid #597487;
+  border-radius: .65rem;
+  background: #12212d;
+  margin-bottom: .8rem;
+}
+.rewards-points > summary {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 48px; gap: .5rem; padding: .55rem .7rem;
+  cursor: pointer; list-style: none;
+}
+.rewards-points > summary::-webkit-details-marker { display: none; }
+.rewards-points strong { color: #a9efff; font-size: 1.1rem; }
+.rewards-points-action { font-size: .85rem; color: #f9ddb0; }
+.rewards-points-action::after { content: " +"; }
+.rewards-points[open] .rewards-points-action::after { content: " −"; }
+.rewards-points-body { padding: .65rem .7rem .8rem; border-top: 1px solid #405e73; }
+.rewards-points-body p { margin: 0 0 .5rem; color: #cedbe4; font-size: .9rem; }
+.rewards-hub .pass-panel { padding: .65rem; border-radius: .65rem; }
+.rewards-hub .pass-heading h3 { margin: 0 0 .2rem; font-size: 1.05rem; }
+.rewards-hub .pass-heading p { font-size: .875rem; }
+.rewards-hub .pass-tray { margin: .65rem 0; }
+.rewards-hub .pass-rules { margin-top: .55rem; }

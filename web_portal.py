@@ -52,7 +52,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=12"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=13"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -205,15 +205,15 @@ def pass_panel(state):
         f'<strong>{item.item}</strong><small>{"Unlocked" if index <= stamps else f"Visit {index}"}</small></li>'
         for index, item in enumerate(diner_pass.REWARDS, 1)
     )
-    return f'''<section class="app-page pass-panel" data-pass-stamps="{stamps}" data-pass-order="{state["order_id"] or ""}" tabindex="-1">
-      <div class="pass-heading"><div><h2>Casey’s Diner Pass</h2><p>Build your free meal, one visit at a time.</p></div>
+    return f'''<section id="reward-pass" class="pass-panel" data-pass-stamps="{stamps}" data-pass-order="{state["order_id"] or ""}" tabindex="-1">
+      <div class="pass-heading"><div><h3>Diner Pass</h3><p>Earn one stamp per paid meal order or counter purchase.</p></div>
       <strong class="pass-count">{stamps} / 4</strong></div>
       <ol class="pass-tray" aria-label="Diner Pass rewards">{tray}</ol>
       <div class="pass-bottom"><p role="status">{html.escape(message)}</p>{action}</div>
       <details class="pass-rules"><summary>How it works</summary>
       <p>Earn one stamp per paid meal order or counter purchase, up to four. Each stamp adds to your current reward.
       Use it on a paid pickup or delivery order. That order uses your tray and does not earn a stamp.
-      A cancelled order releases the reward. Loyalty points are separate.</p></details>
+      A cancelled order releases the reward.</p></details>
     </section>'''
 
 
@@ -578,7 +578,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         service_text, service_class = "DELIVERY OPEN", "quick-open"
     points = int(customer["loyalty_points"])
     reward_options = "".join(
-        f'<option value="{html.escape(row["code"], quote=True)}"'
+        f'<option value="{html.escape(row["code"], quote=True)}" data-points-cost="{int(row["points_cost"])}"'
         f'{" disabled" if int(row["points_cost"]) > points else ""}>'
         f'{html.escape(row["name"])} · {int(row["points_cost"])} points</option>'
         for row in services.catalog()
@@ -590,10 +590,13 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <option value="" disabled selected>Select a reward</option>{reward_options}</select>
         <button type="submit">Request reward</button></form>""" if reward_options
         else '<p>There are no rewards available right now.</p>')
-    loyalty = f"""<section class="app-page"><h2 class="app-page-title">Loyalty points</h2>
-        <div class="drawer-body"><p><strong>{points}</strong> {"point" if points == 1 else "points"} available.</p>
-        <p>Earn points on qualifying purchases. Staff deduct points when they approve your reward.</p>
-        {reward_form}</div></section>"""
+    loyalty = f"""<details class="rewards-points" id="reward-points">
+      <summary><span><strong data-loyalty-balance>{points:,}</strong> loyalty points</span>
+        <span class="rewards-points-action">Use points</span></summary>
+      <div class="rewards-points-body">
+        <p>Spend points on individual rewards. Points are deducted when staff approve your request.</p>
+        {reward_form}
+      </div></details>"""
     latest_orders = orders.summary(customer["customer_key"], 1)
     active_order = next((row for row in latest_orders if row["status"] in ("pending", "accepted", "on_way", "arrived", "ready_for_pickup", "processing")), None)
     top_order = ""
@@ -650,8 +653,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     account_tabs = (
         ("home", "⌂", "Home"),
         ("order", "☰", "Order"),
-        ("rewards", "★", "Loyalty"),
-        ("pass", "✦", "Pass"),
+        ("rewards", "★", "Rewards"),
         ("raffle", "◇", "Raffle"),
         ("arcade", "▶", "Arcade"),
         ("visits", "⋯", "More"),
@@ -664,19 +666,16 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     )
     return page(f'{customer["display_name"]} • Casey’s Diner', f'''<section class="card quick-hub" id="customer-app"{sync_data}>{top_order}{review_popup}<div id="service-toast" role="status"></div>
       <header class="quick-app-head"><div class="quick-brand"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"></div><span class="quick-service {service_class}">● {service_text}</span></header>
-      <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Loyalty Card</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
+      <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Diner Account</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
       <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{recovery}
         <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
           <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
-          <div class="card-balance"><strong>{points}</strong><span>LOYALTY POINTS</span></div>
+          <div class="card-balance"><strong data-loyalty-balance>{points:,}</strong><span>LOYALTY POINTS</span></div>
           <div class="card-number" aria-label="Member card ending {card_suffix}">••••&nbsp; ••••&nbsp; ••••&nbsp; {card_suffix}</div>
-          <div class="store-card-bottom"><span class="card-holder"><small>CARDHOLDER</small><span>{html.escape(customer["display_name"])}</span></span><button class="card-reward" type="button" data-tab-target="rewards">Use points</button><span class="card-network" aria-label="Casey’s Diner membership card"><small>MEMBER</small>DINER</span></div>
+          <div class="store-card-bottom"><span class="card-holder"><small>CARDHOLDER</small><span>{html.escape(customer["display_name"])}</span></span><button class="card-reward" type="button" data-tab-target="rewards">View rewards</button><span class="card-network" aria-label="Casey’s Diner membership card"><small>MEMBER</small>DINER</span></div>
         </section>
-        <button class="pass-shortcut" type="button" data-tab-target="pass">
-          <span><strong>Diner Pass</strong><small>Build your free meal</small></span><b data-pass-home-count>{pass_state["stamps"]} / 4</b>
-        </button>
         <button class="friends-shortcut" type="button" data-tab-target="order" data-group-focus>
           <strong>Order With Friends</strong><span id="friends-invite-count" aria-live="polite">{"Invites waiting · " + str(invite_count) if invite_count else ""}</span>
         </button>
@@ -690,8 +689,13 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <div id="friends-content">{group_html}</div>
       </details>{delivery_section(customer, orders, shifts, services, order_token)}</div>
       <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{raffle_section(customer, raffles, raffle_token)}</div>
-      <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">{loyalty}</div>
-      <div class="app-view" data-app-view="pass" id="panel-pass" role="tabpanel" aria-labelledby="tab-pass">{pass_panel(pass_state)}</div>
+      <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">
+        <section class="rewards-hub" aria-labelledby="rewards-title">
+          <h2 id="rewards-title">Your rewards</h2>
+          {loyalty}
+          {pass_panel(pass_state)}
+        </section>
+      </div>
       <div class="app-view" data-app-view="arcade" id="panel-arcade" role="tabpanel" aria-labelledby="tab-arcade">{arcade_panel()}</div>
       <div class="app-view" data-app-view="visits" id="panel-visits" role="tabpanel" aria-labelledby="tab-visits">
         {membership_overview(customer, points)}
@@ -711,7 +715,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         {tabs}
       </nav>
       <script src="/portal.js" defer></script>
-      <script src="/kitchen-rush.js" defer></script>
+      <script src="/kitchen-rush.js?v=2" defer></script>
     </section>''')
 
 
@@ -903,7 +907,16 @@ const show = (name) => {
     });
     views.forEach(view => view.classList.toggle("active", view.dataset.appView === name));
 };
-const fromLocation = () => show(location.hash.slice(1));
+const fromLocation = () => {
+    const hash = location.hash.slice(1);
+    if (hash === "pass" || hash === "loyalty" || hash === "reward-points") {
+        show("rewards");
+        if (hash === "pass") document.getElementById("reward-pass").focus();
+        else document.getElementById("reward-points").open = true;
+        return;
+    }
+    show(hash);
+};
 fromLocation();
 app.classList.add("app-ready");
 window.addEventListener("hashchange", fromLocation);
@@ -1083,24 +1096,23 @@ if (friends) {
     });
 }
 const passPanel = app.querySelector(".pass-panel");
-const passCount = app.querySelector("[data-pass-home-count]");
+const pointsPanel = document.getElementById("reward-points");
 const passOrderForm = app.querySelector(".delivery-form");
 const basketSnapshot = () => passOrderForm
     ? new URLSearchParams(new FormData(passOrderForm)).toString() : "";
 const initialBasket = basketSnapshot();
-if (passPanel && passCount) setInterval(async () => {
+if (passPanel) setInterval(async () => {
     const current = location.hash.slice(1);
-    if (current && current !== "home" && current !== "pass") return;
+    if (!["rewards", "pass", "loyalty", "reward-points"].includes(current)) return;
     try {
         const response = await fetch("/diner-pass-status", {cache:"no-store"});
         if (!response.ok) return;
         const state = await response.json();
-        passCount.textContent = state.stamps + " / 4";
-        if (location.hash === "#pass" &&
+        if (location.hash === "#" + current &&
             (String(state.stamps) !== passPanel.dataset.passStamps ||
              String(state.order_id || "") !== passPanel.dataset.passOrder)) {
             // A refresh could discard a basket in the hidden Order tab.
-            if (basketSnapshot() === initialBasket) location.reload();
+            if (basketSnapshot() === initialBasket && !pointsPanel.open) location.reload();
         }
     } catch (error) {}
 }, 5000);
@@ -1406,7 +1418,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     if not valid_form_token(owner, key):
                         raise ValueError("This reward request has expired. Refresh your account and try again.")
                     result = services.request_reward(owner, data.get("reward_code", ""), key)
-                    self.send_html(200, page("Reward requested", f'''<section class="card"><div class="label">Reward Request #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><div class="notice">Your request is saved for staff review. Your points are only deducted when staff approve the reward.</div><a class="back" href="/account#rewards">Back to rewards</a></section>'''))
+                    self.send_html(200, page("Reward requested", f'''<section class="card"><div class="label">Reward Request #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><div class="notice">Your request is saved for staff review. Your points are only deducted when staff approve the reward.</div><a class="back" href="/account#reward-points">Back to rewards</a></section>'''))
                 else:
                     self.send_html(404, login_page("Page not found."))
             except (ValueError, UnicodeError, KeyError) as exc:
