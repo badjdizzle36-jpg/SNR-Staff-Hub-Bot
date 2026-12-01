@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import diner_pass
-from kitchen_rush import KitchenRush, FOOD, TARGET
+from kitchen_rush import KitchenRush, DURATION, FOOD, TARGET
 from group_orders import GroupOrders, packing_list
 from group_portal import render_groups
 
@@ -52,7 +52,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=14"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=15"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -580,37 +580,65 @@ def leaderboard_section(board: dict) -> str:
 
 
 def arcade_panel():
-    foods = ''.join(
-        f'<button type="button" class="rush-food" data-rush-food="{key}" data-label="{label}">'
+    foods = "".join(
+        f'<button type="button" class="rush-food" data-rush-food="{key}" data-label="{label}" '
+        f'aria-keyshortcuts="{index}" disabled>'
+        f'<span class="rush-key" aria-hidden="true">{index}</span>'
         f'<span class="rush-food-art" aria-hidden="true"><span class="pass-photo" data-food="{key}"></span></span>'
         f'<strong>{label}</strong><span class="rush-quantity" aria-hidden="true"></span></button>'
-        for key, label in FOOD.items()
+        for index, (key, label) in enumerate(FOOD.items(), 1)
     )
-    return f'''<section id="kitchen-rush" class="rush-panel" aria-labelledby="rush-title">
-      <div class="rush-title"><h2 id="rush-title">Kitchen Rush</h2>
-        <p>Build each ticket and tap Serve before the 45-second timer runs out.</p></div>
+    return f'''<section id="kitchen-rush" class="rush-panel" aria-labelledby="rush-title" data-target="{TARGET}">
+      <header class="rush-marquee">
+        <span class="rush-marquee-brand">Casey’s Diner Arcade</span>
+        <h2 id="rush-title">Kitchen <em>Rush</em></h2>
+      </header>
       <div id="rush-order" class="rush-order" hidden>
         <span id="rush-order-label" role="status"></span>
         <button type="button" class="secondary" data-tab-target="order">View order</button>
       </div>
-      <div class="rush-stats">
-        <div><span>Score</span><strong id="rush-score">0</strong></div>
-        <div><span>Personal best</span><strong id="rush-best">0</strong></div>
-        <div><span>Streak</span><strong id="rush-streak">0</strong></div>
+      <div class="rush-screen">
+        <div class="rush-stats" aria-label="Round stats">
+          <div><span>Score</span><strong id="rush-score">0</strong></div>
+          <div><span>Streak</span><strong id="rush-streak">0</strong></div>
+          <div><span>Personal best</span><strong id="rush-best">0</strong></div>
+        </div>
+        <div id="rush-lobby" class="rush-lobby">
+          <p id="rush-intro">Build each ticket and serve as many as you can in {DURATION} seconds.</p>
+          <div id="rush-result" class="rush-result" hidden>
+            <h3 id="rush-result-title">Round complete</h3>
+            <p id="rush-result-detail"></p>
+          </div>
+          <p id="rush-reward">Score {TARGET} in your Daily Rush to earn one loyalty point.</p>
+          <button type="button" id="rush-start" disabled>Start Daily Rush</button>
+        </div>
+        <p id="rush-message" class="rush-message" role="status"></p>
+        <div id="rush-board" hidden>
+          <div class="rush-timer">
+            <span id="rush-mode">Daily Rush</span>
+            <progress id="rush-time" max="{DURATION}" value="{DURATION}" aria-label="Time remaining"></progress>
+            <strong id="rush-clock">{DURATION}s</strong>
+          </div>
+          <section class="rush-ticket" aria-labelledby="rush-ticket-title">
+            <div><h3 id="rush-ticket-title">Ticket <span id="rush-ticket-number">01</span></h3>
+              <span id="rush-target" class="rush-target"></span></div>
+            <ul id="rush-ticket" role="list" aria-live="polite"></ul>
+          </section>
+          <div class="rush-foods" role="group" aria-label="Ingredients">{foods}</div>
+          <div class="rush-tray">
+            <p id="rush-selection" aria-live="polite">Tray empty</p>
+            <div class="rush-actions">
+              <button id="rush-clear" type="button" class="secondary" disabled>Clear</button>
+              <button id="rush-undo" type="button" class="secondary" disabled>Undo</button>
+              <button id="rush-serve" type="button" aria-keyshortcuts="S" disabled>Serve ticket</button>
+            </div>
+          </div>
+          <p class="rush-keys">Keyboard <kbd>1</kbd>–<kbd>4</kbd> add food · <kbd>S</kbd> serve</p>
+        </div>
       </div>
-      <p id="rush-message" class="rush-message" role="status"></p>
-      <button type="button" id="rush-start">Start Daily Rush</button>
-      <div id="rush-board" hidden>
-        <div class="rush-timer"><strong id="rush-clock">45s</strong><progress id="rush-time" max="45" value="45" aria-label="Time remaining"></progress></div>
-        <div class="rush-ticket"><span>Current ticket</span><strong id="rush-ticket" aria-live="polite"></strong></div>
-        <div class="rush-foods">{foods}</div>
-        <p id="rush-selection" aria-live="polite">Nothing on the tray yet</p>
-        <div class="rush-actions"><button type="button" id="rush-clear" class="secondary">Clear tray</button>
-          <button type="button" id="rush-serve" disabled>Serve</button></div>
-      </div>
-      <p id="rush-reward">Score {TARGET} in your first round today to earn one loyalty point.</p>
       <section class="rush-leaderboard" aria-labelledby="rush-leader-title">
-        <h3 id="rush-leader-title">Today’s top five</h3><ol id="rush-leaders"></ol>
+        <div class="rush-leader-heading"><h3 id="rush-leader-title">High scores</h3><span>Today’s top five</span></div>
+        <ol id="rush-leaders" role="list"></ol>
         <p id="rush-empty">No scores yet today.</p>
       </section>
     </section>'''
@@ -782,7 +810,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         {tabs}
       </nav>
       <script src="/portal.js" defer></script>
-      <script src="/kitchen-rush.js?v=2" defer></script>
+      <script src="/kitchen-rush.js?v=3" defer></script>
     </section>''')
 
 

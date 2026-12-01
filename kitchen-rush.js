@@ -4,13 +4,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const app = document.getElementById("customer-app");
     const find = id => root.querySelector("#" + id);
     const play = find("rush-start");
+    const board = find("rush-board");
     const serve = find("rush-serve");
+    const undo = find("rush-undo");
     const clear = find("rush-clear");
     const status = find("rush-message");
     const clock = find("rush-clock");
     const fill = find("rush-time");
     const controls = [...root.querySelectorAll("[data-rush-food]")];
     const names = Object.fromEntries(controls.map(button => [button.dataset.rushFood, button.dataset.label]));
+    const target = Number(root.dataset.target);
     let round;
     let token;
     let deadline = 0;
@@ -19,17 +22,74 @@ document.addEventListener("DOMContentLoaded", () => {
     let resultRetryAt = 0;
     let orderRequest = false;
 
+    function setStatus(message, error = false) {
+        status.textContent = message;
+        status.dataset.tone = error ? "error" : "normal";
+    }
+
+    function roundIsLive() {
+        return round && !round.finished && deadline > performance.now();
+    }
+
+    function canPlay() {
+        return !busy && roundIsLive();
+    }
+
+    function countFoods(foods) {
+        const counts = new Map();
+        for (const food of foods) counts.set(food, (counts.get(food) || 0) + 1);
+        return counts;
+    }
+
+    function foodLabel(food, count) {
+        return count > 1 ? count + " × " + names[food] : names[food];
+    }
+
     function renderSelection() {
+        const counts = countFoods(selected);
+        const enabled = canPlay();
         for (const button of controls) {
-            const count = selected.filter(food => food === button.dataset.rushFood).length;
+            const count = counts.get(button.dataset.rushFood) || 0;
+            button.disabled = !roundIsLive();
+            button.toggleAttribute("data-picked", count > 0);
             button.querySelector(".rush-quantity").textContent = count || "";
         }
-        find("rush-selection").textContent = selected.length ? selected.map(food => names[food]).join(" + ") : "Nothing on the tray yet";
-        serve.disabled = !selected.length || busy || !round || round.finished || deadline <= performance.now();
+        find("rush-selection").textContent = counts.size
+            ? "On tray · " + [...counts].map(([food, count]) => foodLabel(food, count)).join(" + ")
+            : "Tray empty";
+        serve.disabled = clear.disabled = undo.disabled = !enabled || !selected.length;
+    }
+
+    function renderTicket() {
+        const ticket = find("rush-ticket");
+        const items = [...countFoods(round.foods)].map(([food, count]) => foodLabel(food, count));
+        if (ticket.dataset.items !== JSON.stringify(items)) {
+            ticket.dataset.items = JSON.stringify(items);
+            ticket.replaceChildren(...items.map(label => {
+                const item = document.createElement("li");
+                item.textContent = label;
+                return item;
+            }));
+        }
+        find("rush-ticket-number").textContent = String(round.ticket + 1).padStart(2, "0");
+        find("rush-mode").textContent = round.ranked ? "Daily Rush" : "Practice";
+        find("rush-target").textContent = round.ranked
+            ? (round.score >= target ? "Bonus target reached" : (target - round.score) + " points to daily bonus")
+            : "";
+    }
+
+    function renderClock() {
+        const remaining = Math.max(0, (deadline - performance.now()) / 1000);
+        const label = Math.ceil(remaining) + "s";
+        if (clock.textContent !== label) clock.textContent = label;
+        fill.value = remaining;
+        fill.parentElement.toggleAttribute("data-low", remaining <= 10);
+        return remaining;
     }
 
     function render(state) {
         token = state.token;
+        const justFinished = round && !round.finished && state.round?.finished;
         round = state.round;
         deadline = performance.now() + (round?.remaining || 0);
         const active = Boolean(round && !round.finished);
@@ -39,35 +99,42 @@ document.addEventListener("DOMContentLoaded", () => {
         app.querySelectorAll("[data-points-cost]").forEach(option => {
             option.disabled = Number(option.dataset.pointsCost) > state.loyalty_points;
         });
-        play.hidden = active;
-        play.disabled = busy;
+        find("rush-lobby").hidden = active;
+        board.hidden = !active;
+        root.toggleAttribute("data-playing", active);
         play.textContent = state.played ? "Play practice round" : "Start Daily Rush";
-        find("rush-board").hidden = !active;
-        find("rush-score").textContent = round?.score || 0;
-        find("rush-best").textContent = state.best;
+        find("rush-score").textContent = (round?.score || 0).toLocaleString("en-GB");
+        find("rush-best").textContent = state.best.toLocaleString("en-GB");
         find("rush-streak").textContent = round?.streak || 0;
-        const ticket = find("rush-ticket");
-        const newTicket = active ? round.foods.map(food => names[food]).join(" + ") : "";
-        if (ticket.textContent !== newTicket) ticket.textContent = newTicket;
+        if (active) {
+            renderTicket();
+            renderClock();
+        }
         const list = find("rush-leaders");
-        list.replaceChildren();
-        for (const {name, score} of state.leaderboard) {
-            const li = document.createElement("li");
+        list.replaceChildren(...state.leaderboard.map(({name, score}) => {
+            const item = document.createElement("li");
             const title = document.createElement("span");
             const points = document.createElement("strong");
             title.textContent = name;
-            points.textContent = score;
-            li.append(title, points);
-            list.append(li);
-        }
+            points.textContent = score.toLocaleString("en-GB");
+            item.append(title, points);
+            return item;
+        }));
         find("rush-empty").hidden = state.leaderboard.length > 0;
-        find("rush-reward").textContent = state.reward ? "Today’s bonus point is on your account." :
-            state.played && !active ? "Next ranked round opens at midnight UK time." :
-                "Score 700 in your first round today to earn one loyalty point.";
-        status.textContent = state.feedback || (active ? (round.ranked ? "Daily Rush" : "Practice") :
-            round?.earned ? "Round complete. You earned one loyalty point!" :
-                state.played && round ? "Round complete. Final score: " + round.score + "." : "");
-        renderSelection();
+
+        find("rush-intro").hidden = Boolean(round);
+        find("rush-result").hidden = !round?.finished;
+        if (round?.finished) {
+            find("rush-result-title").textContent = round.ranked ? "Daily Rush complete" : "Practice complete";
+            find("rush-result-detail").textContent = round.earned ? "You earned one loyalty point."
+                : round.ranked ? "Your score is saved to your ranked results." : "Your practice round counts towards your personal best.";
+        }
+        find("rush-reward").textContent = state.reward ? "Today’s bonus point is on your account."
+            : state.played ? "Next Daily Rush opens at midnight UK time."
+            : "Score " + target.toLocaleString("en-GB") + " in your Daily Rush to earn one loyalty point.";
+        setStatus(justFinished ? "Round complete. Final score " + round.score + "." : state.feedback || "",
+            state.feedback.startsWith("Wrong"));
+        return justFinished;
     }
 
     async function request(action, payload = {}) {
@@ -75,46 +142,72 @@ document.addEventListener("DOMContentLoaded", () => {
         busy = true;
         play.disabled = true;
         renderSelection();
+        let focus;
         try {
-            const options = action === "state" ? {} : {
+            const options = action === "state" ? {cache:"no-store"} : {
                 method: "POST",
                 body: new URLSearchParams({action, token:token || "", ...payload})
             };
             const response = await fetch("/kitchen-rush", options);
             const state = await response.json();
             if (!response.ok) throw new Error(state.error || "Please try again.");
-            if (action !== "state" || state.round?.ticket !== round?.ticket) selected = [];
-            render(state);
-            if (action === "start" && round && !round.finished) controls[0].focus({preventScroll:true});
+            if (state.round?.id !== round?.id || state.round?.ticket !== round?.ticket || state.feedback || state.round?.finished) {
+                selected = [];
+            }
+            const finished = render(state);
+            if (finished) focus = play;
+            else if (action === "start" && !board.hidden) focus = controls[0];
         } catch (error) {
-            status.textContent = error.message || "The kitchen couldn’t connect. Try again.";
+            setStatus(error.message || "The kitchen couldn’t connect. Try again.", true);
+            if (!token) play.textContent = "Retry loading Kitchen Rush";
         } finally {
             busy = false;
             play.disabled = false;
             renderSelection();
+            if (focus && location.hash === "#arcade") {
+                focus.focus({preventScroll:true});
+                if (action === "start") root.scrollIntoView({block:"start"});
+            }
         }
     }
+
+    function pick(food) {
+        if (!canPlay() || selected.length >= 4) return;
+        selected.push(food);
+        renderSelection();
+    }
+
+    function serveTicket() {
+        if (canPlay() && selected.length) {
+            request("serve", {round_id:round.id, ticket:round.ticket, foods:selected.join(",")});
+        }
+    }
+
     play.addEventListener("click", () => request(token ? "start" : "state"));
     for (const button of controls) {
-        button.addEventListener("click", () => {
-            if (busy || !round || round.finished || deadline <= performance.now() || selected.length >= 4) return;
-            selected.push(button.dataset.rushFood);
-            renderSelection();
-        });
+        button.addEventListener("click", () => pick(button.dataset.rushFood));
     }
     clear.addEventListener("click", () => { selected = []; renderSelection(); });
-    serve.addEventListener("click", () => {
-        if (round && selected.length && deadline > performance.now()) {
-            request("serve", {round_id:round.id, ticket:round.ticket, foods:selected.join(",")});
+    undo.addEventListener("click", () => { selected.pop(); renderSelection(); });
+    serve.addEventListener("click", serveTicket);
+
+    document.addEventListener("keydown", event => {
+        if (location.hash !== "#arcade" || !canPlay() || event.repeat || event.ctrlKey || event.altKey ||
+            event.metaKey || event.shiftKey || event.defaultPrevented ||
+            event.target.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
+        const button = /^[1-4]$/.test(event.key) ? controls[Number(event.key) - 1] : null;
+        if (button) {
+            event.preventDefault();
+            pick(button.dataset.rushFood);
+        } else if (event.key.toLowerCase() === "s" && selected.length) {
+            event.preventDefault();
+            serveTicket();
         }
     });
 
     setInterval(() => {
         if (!round || round.finished) return;
-        const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
-        clock.textContent = seconds + "s";
-        fill.value = seconds;
-        if (!seconds && !busy && performance.now() > resultRetryAt) {
+        if (!renderClock() && !busy && performance.now() > resultRetryAt) {
             resultRetryAt = performance.now() + 2500;
             request("state");
         }
@@ -136,7 +229,8 @@ document.addEventListener("DOMContentLoaded", () => {
             const banner = find("rush-order");
             const active = data.id && orderLabels[data.status];
             banner.hidden = !active;
-            find("rush-order-label").textContent = active ? "Order #" + data.id + " · " + active : "";
+            const label = active ? "Order #" + data.id + " · " + active : "";
+            if (find("rush-order-label").textContent !== label) find("rush-order-label").textContent = label;
         } catch (error) {
             // A brief network interruption leaves the most recent status visible.
         } finally {
@@ -155,7 +249,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (event.target.closest('[data-tab-target="arcade"]')) onArcade();
     });
     app.addEventListener("keydown", event => {
-        if (event.target.closest('[role="tab"]')) queueMicrotask(onArcade);
+        if (event.defaultPrevented && event.target.closest('[role="tab"]') &&
+            ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+            queueMicrotask(onArcade);
+        }
     });
     setInterval(refreshOrder, 4000);
     onArcade();
