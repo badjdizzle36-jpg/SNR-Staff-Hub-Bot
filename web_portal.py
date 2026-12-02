@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import html
 import json
-import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -28,7 +27,7 @@ from customer_services import ACTION_LABELS, CustomerServices
 from delivery_orders import DeliveryStore
 from staff_shifts import StaffShifts
 from reward_claims import ClaimStore
-from raffles import RaffleStore
+from raffles import RaffleStore, is_quad_raffle, quad_entry_deadline, raffle_entry_status
 from snr_core import DEALS, VIP_LEVELS, SNRDatabase, normalize_name
 
 LONDON = ZoneInfo("Europe/London")
@@ -55,7 +54,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=21"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=22"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -550,9 +549,16 @@ def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str
         return '<section class="raffle-premium"><h2>Diner Raffle</h2><p>There is no raffle running right now.</p></section>'
 
     title, prize = html.escape(raffle["title"]), html.escape(raffle["prize"])
-    status = raffle["status"]
-    is_quad = any(re.search(r"\b(?:yagiza|h2q|quad[ -]+bike)\b", value, re.IGNORECASE)
-                  for value in (raffle["title"], raffle["prize"]))
+    status = raffle_entry_status(raffle)
+    is_quad = is_quad_raffle(raffle)
+    deadline = quad_entry_deadline(raffle) if status == "open" else None
+    countdown = ""
+    if deadline:
+        countdown = f'''<div class="raffle-countdown" data-raffle-deadline="{deadline.isoformat()}">
+          <span>Entries close in</span>
+          <strong role="timer" aria-live="off" data-raffle-clock></strong>
+          <time datetime="{deadline.isoformat()}">Tuesday 8 December · 10 pm UK time</time>
+        </div>'''
     art = ('''<img class="raffle-prize-art" src="/raffle-yagiza.webp" loading="lazy" decoding="async"
            alt="Candy-red Yagiza H2Q Street quad outside Casey’s neon-lit diner" width="1122" height="1402">'''
            if is_quad and status != "cancelled" else "")
@@ -569,7 +575,7 @@ def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str
         {art}
         <div class="raffle-feature-copy">
           <div class="raffle-kicker"><span>Casey’s Diner Raffle</span><strong class="raffle-state">{status_label}</strong></div>
-          <h2 id="raffle-prize-title">{prize}</h2>{f'<p>{title}</p>' if title != prize else ''}
+          <h2 id="raffle-prize-title">{prize}</h2>{f'<p>{title}</p>' if title != prize else ''}{countdown}
         </div>
       </div>
       {facts if status in ("open", "closed") else ""}
@@ -1510,6 +1516,30 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 data = b'''document.addEventListener("DOMContentLoaded", () => {
     const board = document.querySelector("[data-raffle-id]");
     if (!board) return;
+    const timer = board.querySelector("[data-raffle-deadline]");
+    const deadline = timer ? Date.parse(timer.dataset.raffleDeadline) : Infinity;
+    const expired = () => Date.now() >= deadline;
+    let refreshChoice;
+    if (timer) {
+        const digits = timer.querySelector("[data-raffle-clock]");
+        const tick = () => {
+            const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            const days = Math.floor(seconds / 86400);
+            const hours = Math.floor(seconds / 3600) % 24;
+            const minutes = Math.floor(seconds / 60) % 60;
+            const pad = value => String(value).padStart(2, "0");
+            digits.textContent = seconds
+                ? days + "d " + pad(hours) + "h " + pad(minutes) + "m " + pad(seconds % 60) + "s"
+                : "Entries closed";
+            if (!seconds) {
+                timer.firstElementChild.hidden = true;
+                board.querySelector(".raffle-state").textContent = "Entries closed";
+                refreshChoice?.();
+            }
+        };
+        tick();
+        setInterval(tick, 1000);
+    }
     const form = board.querySelector(".raffle-form");
     const boxes = [...board.querySelectorAll(".raffle-form input[type=checkbox]")];
     if (form) {
@@ -1518,15 +1548,18 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
         const total = document.getElementById("raffle-choice-total");
         const submit = form.querySelector("button[type=submit]");
         const sync = () => {
+            const closed = expired();
             const count = boxes.filter(input => input.checked).length;
-            boxes.forEach(input => { input.disabled = !input.checked && count >= max; });
+            boxes.forEach(input => { input.disabled = closed || (!input.checked && count >= max); });
             total.textContent = count
                 ? count + (count === 1 ? " number" : " numbers") + " / " + max
                     + " selected | \\u00a3" + (count * price).toLocaleString("en-GB")
                 : "Choose up to " + max + (max === 1 ? " number" : " numbers");
-            submit.disabled = !count;
+            submit.disabled = closed || !count;
         };
+        refreshChoice = sync;
         form.addEventListener("change", sync);
+        form.addEventListener("submit", event => { if (expired()) event.preventDefault(); });
         sync();
     }
     setInterval(async () => {
@@ -1580,7 +1613,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     self.send_json(401, {"error": "login_required"})
                     return
                 raffle = raffles.current()
-                self.send_json(200, ({"id": raffle["id"], "status": raffle["status"],
+                self.send_json(200, ({"id": raffle["id"], "status": raffle_entry_status(raffle),
                                       "confirmed": raffle["confirmed_numbers"],
                                       "pending": raffle["pending_numbers"]}
                                      if raffle else {"id": None, "status": "none", "confirmed": 0, "pending": 0}))

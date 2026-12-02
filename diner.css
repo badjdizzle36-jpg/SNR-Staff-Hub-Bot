@@ -929,3 +929,21 @@ button, .back, .diner-auth form[action="/login"] button {
 .crew-code input { font-family: ui-monospace, monospace; letter-spacing: .12em; }
 .crew-invites { padding: 0; margin: .5rem 0 0; list-style: none; }
 .crew-invites li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .6rem; padding: .35rem 0; border-top: 1px solid #56727e; overflow-wrap: anywhere; }
+
+.raffle-countdown {
+  display: inline-grid;
+  gap: .15rem;
+  margin-top: .65rem;
+  padding: .4rem .65rem;
+  border: 1px solid #74cfce;
+  border-radius: .55rem;
+  background: #121c26ed;
+  box-shadow: 0 0 .75rem #53fff128;
+}
+.raffle-countdown span, .raffle-countdown time { color: #e8e0db; font-size: .75rem; }
+.raffle-countdown strong {
+  color: #b0fff7;
+  font-size: clamp(1rem, 3vw, 1.4rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+}

@@ -1,11 +1,34 @@
 """Paid-number raffles shared by the SNR website and Discord staff hub."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
+import re
 import secrets
 import sqlite3
 
 from snr_core import display_name, normalize_name, utc_now
+
+
+QUAD_ENTRY_DEADLINE = datetime(2026, 12, 8, 22, tzinfo=timezone.utc)
+
+
+def is_quad_raffle(row):
+    return any(re.search(r"\b(?:yagiza|h2q|quad[ -]+bike)\b", row[field], re.IGNORECASE)
+               for field in ("title", "prize"))
+
+
+def quad_entry_deadline(row):
+    if is_quad_raffle(row) and datetime.fromisoformat(row["created_at"]) <= QUAD_ENTRY_DEADLINE:
+        return QUAD_ENTRY_DEADLINE
+    return None
+
+
+def raffle_entry_status(row):
+    if row["status"] != "open":
+        return row["status"]
+    deadline = quad_entry_deadline(row)
+    return "closed" if deadline and datetime.now(timezone.utc) >= deadline else "open"
 
 
 class RaffleStore:
@@ -205,6 +228,8 @@ class RaffleStore:
             raffle = self._active(conn)
             if not raffle or raffle["status"] != "open":
                 raise ValueError("There is no raffle accepting entries right now.")
+            if raffle_entry_status(raffle) != "open":
+                raise ValueError("The quad raffle entry deadline has passed.")
             customer = conn.execute(
                 "SELECT customer_key,display_name FROM customers WHERE customer_key=?",
                 (normalize_name(str(customer_key)),),
