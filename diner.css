@@ -813,3 +813,73 @@ button, .back, .diner-auth form[action="/login"] button {
 .bay-choices small { color: #cfdee5; }
 .bay-status p { margin: .3rem 0; }
 .bay-status form { display: grid; gap: .25rem; }
+
+/* Casey's raffle ticket and prize display */
+.raffle-premium { --raffle-cream: #fff0d3; --raffle-cyan: #a8f6f3; color: #ececf1; }
+.raffle-feature {
+  isolation: isolate; overflow: hidden; border: 1px solid #ad505e; border-radius: 1rem;
+  background: radial-gradient(ellipse at top left, #552630, #211d2a 65%, #172d33);
+}
+.raffle-prize-art {
+  display: block; width: 100%; height: auto; aspect-ratio: 1122 / 660;
+  object-fit: cover; object-position: 50% 59%; border-bottom: 1px solid #a65361;
+}
+.raffle-feature-copy { padding: clamp(.8rem, 3.6vw, 1.55rem); }
+.raffle-kicker {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .8rem;
+  color: var(--raffle-cream); font-weight: 800; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+}
+.raffle-state { border: 1px solid #6ab8b5; border-radius: 2rem; background: #14363a; color: var(--raffle-cyan); padding: .25rem .55rem; }
+.raffle-feature h2 {
+  color: var(--raffle-cream); margin: .32rem 0 0; font-size: clamp(1.65rem, 6vw, 3.65rem);
+  font-weight: 900; line-height: 1.06; letter-spacing: -.035em; overflow-wrap: anywhere;
+}
+.raffle-feature-copy p { margin: .35rem 0 0; color: #ddd3db; overflow-wrap: anywhere; }
+.raffle-ticket {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: stretch;
+  padding: .3rem 0; background: #f5e5c9; color: #571a25; border-top: 2px dashed #9d655b;
+}
+.raffle-ticket > div { padding: .5rem .3rem; text-align: center; }
+.raffle-ticket > div + div { border-left: 1px dashed #a97567; }
+.raffle-ticket strong, .raffle-ticket span { display: block; }
+.raffle-ticket strong { font-size: clamp(1.04rem, 4vw, 1.8rem); font-weight: 900; line-height: 1.1; }
+.raffle-ticket span { margin-top: .2rem; font-size: clamp(.68rem, 2.4vw, .84rem); }
+.raffle-board, .raffle-result {
+  margin-top: .8rem; padding: clamp(.6rem, 3vw, 1rem); border-radius: .8rem;
+  border: 1px solid #516976; background: #171f2b;
+}
+.raffle-board-heading, .raffle-reserve {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+}
+.raffle-board h3, .raffle-result h3 { margin: 0; color: var(--raffle-cream); }
+.raffle-board-heading > span { font-size: .85rem; font-weight: 700; color: var(--raffle-cyan); }
+.raffle-my-numbers { margin: .45rem 0; font-size: .87rem; overflow-wrap: anywhere; }
+.raffle-key { display: flex; flex-wrap: wrap; gap: .3rem .7rem; list-style: none; margin: .5rem 0 .7rem; padding: 0; font-size: .72rem; }
+.raffle-key li::before { content: ""; display: inline-block; width: .58rem; height: .58rem; margin-right: .28rem; border-radius: .15rem; background: #84909b; }
+.raffle-key .picked::before { background: #94efea; }
+.raffle-key .paid::before { background: #80d6a1; }
+.raffle-key .pending::before { background: #f5bf80; }
+.raffle-premium .raffle-form { display: block; }
+.raffle-premium .raffle-number {
+  position: relative; min-width: 0; min-height: 44px; text-align: center; font-weight: 800;
+  font-variant-numeric: tabular-nums; background: #22313e; border-color: #586d7c; color: #f3f5f5;
+}
+.raffle-premium .raffle-number input, .raffle-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.raffle-premium .raffle-number:has(input:focus-visible) { outline: 2px solid var(--raffle-cream); outline-offset: 2px; }
+.raffle-premium .raffle-number:has(input:checked) { background: #a2edeb; color: #142c36; border-color: #c5ffff; }
+.raffle-premium .raffle-number:has(input:disabled), .raffle-premium .raffle-number.taken,
+.raffle-premium .raffle-idle { background: #121924; color: #a8b4c0; cursor: default; }
+.raffle-premium .mine-confirmed { background: #214433; border-color: #6eb58f; color: #aff3c7; cursor: default; }
+.raffle-premium .mine-pending { background: #462f20; border-color: #cf995c; color: #ffd399; cursor: default; }
+.raffle-reserve { margin-top: .75rem; padding-top: .65rem; border-top: 1px solid #455c69; }
+.raffle-reserve p, .raffle-rules p { margin: 0; }
+.raffle-reserve p { color: var(--raffle-cream); font-weight: 700; }
+.raffle-reserve button { min-height: 44px; }
+.raffle-rules { margin-top: .75rem; font-size: .9rem; }
+.raffle-rules summary { cursor: pointer; color: var(--raffle-cyan); }
+.raffle-rules p, .raffle-note { margin-top: .35rem; color: #d6dce2; }
+.raffle-result { text-align: center; }
+.raffle-winning-number { display: block; font-size: clamp(2.25rem, 10vw, 4.5rem); color: var(--raffle-cyan); }
+@media (max-width: 435px) {
+  .raffle-reserve button { width: 100%; }
+}

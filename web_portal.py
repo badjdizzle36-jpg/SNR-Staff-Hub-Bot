@@ -53,7 +53,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=17"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=18"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -540,44 +540,94 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
 
 def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str:
     raffle = raffles.current()
-    heading = '<h2 class="app-page-title">🎟️ Diner Raffle</h2>'
     if not raffle:
-        return f'<section class="app-page">{heading}<div class="drawer-body"><div class="notice">There is no raffle running right now. Check back soon.</div></div></section>'
+        return '<section class="raffle-premium"><h2>Diner Raffle</h2><p>There is no raffle running right now.</p></section>'
+
     title, prize = html.escape(raffle["title"]), html.escape(raffle["prize"])
-    if raffle["status"] == "drawn":
-        winner = f'''<div class="raffle-winner"><div class="label">🏆 DRAW COMPLETE</div><h3>{title}</h3><strong>Number {int(raffle["winning_number"])}</strong><p>Winner: <b>{html.escape(raffle["winner_name"])}</b></p><p>Prize: {prize}</p></div>'''
-        return f'<section class="app-page">{heading}<div class="drawer-body">{winner}</div></section>'
-    if raffle["status"] == "cancelled":
-        return f'<section class="app-page">{heading}<div class="drawer-body"><div class="notice"><strong>{title}</strong><br>This raffle was cancelled. No winner was drawn.</div></div></section>'
-    entries = raffles.entries(raffle["id"])
-    by_number = {int(row["number"]): row for row in entries}
-    mine = [row for row in entries if row["customer_key"] == customer["customer_key"]]
-    remaining = max(0, int(raffle["customer_limit"]) - len(mine))
-    cells = []
-    for number in range(1, int(raffle["number_limit"]) + 1):
-        row = by_number.get(number)
-        if not row and raffle["status"] == "open" and remaining:
-            cells.append(f'<label class="raffle-number"><input type="checkbox" name="number_{number}" value="{number}"><span>{number}</span></label>')
-        elif row and row["customer_key"] == customer["customer_key"]:
-            state = "mine-confirmed" if row["status"] == "confirmed" else "mine-pending"
-            cells.append(f'<span class="raffle-number {state}"><span>{number}</span></span>')
-        else:
-            cells.append(f'<span class="raffle-number taken"><span>{number}</span></span>')
-    mine_text = ", ".join(
-        f'{int(row["number"])} ({"paid" if row["status"] == "confirmed" else "awaiting payment"})'
-        for row in mine) or "None yet"
-    if raffle["status"] == "closed":
-        action = '<div class="notice"><strong>Entries are closed.</strong><br>The winning number will be drawn soon.</div>'
-    elif not raffles.configured():
-        action = '<div class="notice">Raffle alerts are being set up. Please ask diner staff.</div>'
-    elif remaining == 0:
-        action = '<div class="notice">You have reached the limit of 10 numbers in this raffle.</div>'
+    status = raffle["status"]
+    is_quad = any("yagiza" in value.casefold() or "h2q" in value.casefold()
+                  for value in (raffle["title"], raffle["prize"]))
+    art = ('''<img class="raffle-prize-art" src="/raffle-yagiza.webp" loading="lazy" decoding="async"
+           alt="Candy-red Yagiza H2Q Street quad outside Casey’s neon-lit diner" width="1122" height="1402">'''
+           if is_quad and status != "cancelled" else "")
+    price = int(raffle["entry_price"])
+    limit = int(raffle["customer_limit"])
+    count = int(raffle["number_limit"])
+    status_label = {"open": "Entries open", "closed": "Entries closed", "drawn": "Draw complete", "cancelled": "Raffle cancelled"}[status]
+    facts = (f'<div class="raffle-ticket"><div><strong>£{price:,}</strong><span>Per number</span></div>'
+             f'<div><strong>{count}</strong><span>Total numbers</span></div>'
+             f'<div><strong>{limit}</strong><span>Max per account</span></div></div>')
+    hero = f'''<header class="raffle-feature">
+      {art}<div class="raffle-feature-copy">
+        <div class="raffle-kicker"><span>Casey’s Diner Raffle</span><strong class="raffle-state">{status_label}</strong></div>
+        <h2 id="raffle-prize-title">{prize}</h2>{f'<p>{title}</p>' if title != prize else ''}
+      </div>
+      {facts if status in ("open", "closed") else ""}
+    </header>'''
+    info = (f'data-raffle-id="{int(raffle["id"])}" data-raffle-status="{status}" '
+            f'data-raffle-confirmed="{int(raffle["confirmed_numbers"])}" '
+            f'data-raffle-pending="{int(raffle["pending_numbers"])}"')
+    if status == "drawn":
+        content = (f'<div class="raffle-result"><h3>Winning number</h3>'
+                   f'<strong class="raffle-winning-number">{int(raffle["winning_number"]):02d}</strong>'
+                   f'<p>Winner <strong>{html.escape(raffle["winner_name"])}</strong></p></div>')
+    elif status == "cancelled":
+        content = '<div class="raffle-result"><h3>Raffle cancelled</h3><p>No winner was drawn.</p></div>'
     else:
-        action = f'''<form class="raffle-form" method="post" action="/raffle-request" data-max="{remaining}" data-price="{int(raffle["entry_price"])}"><input type="hidden" name="raffle_request_key" value="{html.escape(form_token, quote=True)}"><div class="raffle-numbers">{''.join(cells)}</div><p id="raffle-choice-total" class="subtotal">Choose up to {remaining} number(s)</p><button type="submit">Request My Numbers</button></form>'''
-    if raffle["status"] != "open" or remaining == 0:
-        action = f'<div class="raffle-numbers">{"".join(cells)}</div>' + action
-    status_text = "OPEN — choose your numbers" if raffle["status"] == "open" else "CLOSED — draw coming soon"
-    return f'''<section class="app-page">{heading}<div class="drawer-body" data-raffle-id="{int(raffle["id"])}" data-raffle-status="{raffle["status"]}" data-raffle-confirmed="{int(raffle["confirmed_numbers"])}"><div class="raffle-hero"><div class="label">{status_text}</div><h3>{title}</h3><p><strong>Prize: {prize}</strong><br>£{int(raffle["entry_price"]):,} per number • choose up to 10</p></div><div class="raffle-stats"><div><strong>{int(raffle["confirmed_numbers"])}</strong><br>Paid</div><div><strong>{int(raffle["pending_numbers"])}</strong><br>Reserved</div><div><strong>{int(raffle["available_numbers"])}</strong><br>Available</div></div><p><strong>My numbers:</strong> {mine_text}</p><div class="raffle-legend"><span>🟢 Your paid number</span><span>🟠 Awaiting payment</span><span>⬛ Unavailable</span></div>{action}<div class="notice"><strong>How it works</strong><br>Your chosen numbers are reserved immediately. Pay diner staff in-store, then staff will confirm your payment. Only confirmed paid numbers enter the draw.</div><script src="/raffle.js" defer></script></div></section>'''
+        entries = raffles.entries(raffle["id"])
+        by_number = {int(row["number"]): row for row in entries}
+        mine = [row for row in entries if row["customer_key"] == customer["customer_key"]]
+        remaining = max(0, limit - len(mine))
+        accepting = status == "open" and raffles.configured() and remaining and raffle["available_numbers"]
+        cells = []
+        for number in range(1, count + 1):
+            row = by_number.get(number)
+            if not row and accepting:
+                cells.append(f'<label class="raffle-number"><input type="checkbox" name="number_{number}" '
+                             f'value="{number}" aria-label="Number {number}"><span>{number:02d}</span></label>')
+            else:
+                state, label = "taken", "Unavailable"
+                if row and row["customer_key"] == customer["customer_key"]:
+                    state, label = ("mine-confirmed", "Your paid number") if row["status"] == "confirmed" else ("mine-pending", "Your number awaiting payment")
+                elif not row:
+                    state, label = "raffle-idle", "Unselected"
+                cells.append(f'<span class="raffle-number {state}" title="{label}"><span>{number:02d}'
+                             f'<span class="raffle-sr"> · {label}</span></span></span>')
+        grid = f'<div class="raffle-numbers">{"".join(cells)}</div>'
+        if accepting:
+            action = f'''<form class="raffle-form" method="post" action="/raffle-request"
+              data-max="{remaining}" data-price="{price}">
+              <input type="hidden" name="raffle_request_key" value="{html.escape(form_token, quote=True)}">
+              {grid}<div class="raffle-reserve">
+                <p id="raffle-choice-total" aria-live="polite">Choose up to {remaining} numbers</p>
+                <button type="submit" disabled>Reserve my numbers</button>
+              </div></form>'''
+        else:
+            if status == "closed":
+                reason = "Entries are closed. The winning number will be drawn soon."
+            elif not raffles.configured():
+                reason = "Raffle alerts are being set up. Please ask diner staff."
+            elif remaining == 0:
+                reason = f"You have reached the limit of {limit} numbers for this raffle."
+            else:
+                reason = "All numbers are currently reserved or paid."
+            action = f'<p class="raffle-note">{reason}</p>{grid}'
+        mine_text = ", ".join(f'{int(row["number"]):02d} ({"paid" if row["status"] == "confirmed" else "awaiting payment"})'
+                              for row in mine) or "None yet"
+        content = f'''<section class="raffle-board" aria-labelledby="raffle-board-title">
+          <div class="raffle-board-heading"><h3 id="raffle-board-title">{"Pick your numbers" if accepting else "Raffle numbers"}</h3>
+            <span>{int(raffle["available_numbers"])} available</span></div>
+          <p class="raffle-my-numbers"><strong>My numbers</strong> · {mine_text}</p>
+          <ul class="raffle-key"><li class="picked">Selected</li><li class="paid">Your paid number</li>
+            <li class="pending">Awaiting payment</li><li class="unavailable">Unavailable</li></ul>
+          {action}
+          <details class="raffle-rules"><summary>How to enter</summary>
+            <p>Reserve your numbers and pay diner staff in-store. Staff confirm your payment before your numbers go into the draw.</p>
+          </details>
+        </section>'''
+    return f'''<section class="raffle-premium" aria-labelledby="raffle-prize-title" {info}>
+      {hero}{content}<script src="/raffle.js" defer></script>
+    </section>'''
 
 
 def benefit_copy(level):
@@ -1405,7 +1455,45 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 self.end_headers()
                 self.wfile.write(data)
             elif path == "/raffle.js":
-                data = b'''document.addEventListener("DOMContentLoaded",()=>{const f=document.querySelector(".raffle-form"),boxes=[...document.querySelectorAll('.raffle-form input[type="checkbox"]')],out=document.getElementById("raffle-choice-total");if(f){const max=parseInt(f.dataset.max||"10",10),price=parseInt(f.dataset.price||"0",10),sync=()=>{const picked=boxes.filter(x=>x.checked);boxes.forEach(x=>x.disabled=!x.checked&&picked.length>=max);if(out)out.textContent=picked.length?picked.length+" number(s) = \\u00a3"+(picked.length*price).toLocaleString("en-GB"):"Choose up to "+max+" number(s)"};boxes.forEach(x=>x.addEventListener("change",sync));f.addEventListener("submit",e=>{if(!boxes.some(x=>x.checked)){e.preventDefault();alert("Choose at least one available raffle number.")}});sync()}const board=document.querySelector("[data-raffle-id]");if(board)setInterval(async()=>{try{const r=await fetch("/raffle-status",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(String(d.id)!==board.dataset.raffleId||d.status!==board.dataset.raffleStatus||String(d.confirmed)!==board.dataset.raffleConfirmed)location.reload()}catch(e){}},5000)});'''
+                data = b'''document.addEventListener("DOMContentLoaded", () => {
+    const board = document.querySelector("[data-raffle-id]");
+    if (!board) return;
+    const form = board.querySelector(".raffle-form");
+    const boxes = [...board.querySelectorAll(".raffle-form input[type=checkbox]")];
+    if (form) {
+        const max = Number(form.dataset.max);
+        const price = Number(form.dataset.price);
+        const total = document.getElementById("raffle-choice-total");
+        const submit = form.querySelector("button[type=submit]");
+        const sync = () => {
+            const count = boxes.filter(input => input.checked).length;
+            boxes.forEach(input => { input.disabled = !input.checked && count >= max; });
+            total.textContent = count
+                ? count + (count === 1 ? " number" : " numbers") + " / " + max
+                    + " selected | \\u00a3" + (count * price).toLocaleString("en-GB")
+                : "Choose up to " + max + (max === 1 ? " number" : " numbers");
+            submit.disabled = !count;
+        };
+        form.addEventListener("change", sync);
+        sync();
+    }
+    setInterval(async () => {
+        if (location.hash !== "#raffle" || document.hidden) return;
+        try {
+            const response = await fetch("/raffle-status", {cache:"no-store"});
+            if (!response.ok) return;
+            const state = await response.json();
+            if (location.hash !== "#raffle") return;
+            const current = board.dataset;
+            const differentDraw = String(state.id) !== current.raffleId || state.status !== current.raffleStatus;
+            const entryChanged = String(state.confirmed) !== current.raffleConfirmed
+                || String(state.pending) !== current.rafflePending;
+            if (differentDraw || (entryChanged && !boxes.some(input => input.checked))) location.reload();
+        } catch {
+            // Keep the current number board during a temporary connection issue.
+        }
+    }, 5000);
+});'''
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
@@ -1526,6 +1614,14 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     self.send_html(200, staff_reset_page(name, code))
             elif path == "/menu":
                 self.send_html(200, menu_page())
+            elif path == "/raffle-yagiza.webp":
+                data = Path(__file__).with_name("raffle-yagiza.webp").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/webp")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
             elif path == "/caseys-menu.jpg":
                 data = Path(__file__).with_name("caseys-menu.jpg").read_bytes()
                 self.send_response(200)
