@@ -6,6 +6,7 @@ from customer_services import CustomerServices
 from delivery_orders import DeliveryStore
 from group_orders import GroupOrders
 from snr_core import SNRDatabase
+from staff_shifts import StaffShifts
 
 
 class CrewTests(unittest.TestCase):
@@ -16,6 +17,7 @@ class CrewTests(unittest.TestCase):
         self.accounts = Accounts(self.db)
         self.orders = DeliveryStore(self.db)
         self.orders.configure("1", "2", "3", "Staff")
+        StaffShifts(self.db).clock_in("3", "Staff", "2")
         self.wallet = CustomerServices(self.db)
         self.register("Regular")
         self.code = self.orders.crew.profile("regular")[1]

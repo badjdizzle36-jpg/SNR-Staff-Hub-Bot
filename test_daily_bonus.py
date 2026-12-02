@@ -10,6 +10,7 @@ from daily_bonus import DailyBonus, LONDON
 from delivery_orders import DeliveryStore
 from group_orders import GroupOrders
 from snr_core import SNRDatabase
+from staff_shifts import StaffShifts
 
 
 class DailyBonusTests(unittest.TestCase):
@@ -19,6 +20,7 @@ class DailyBonusTests(unittest.TestCase):
         self.db = SNRDatabase(tmp.name + "/diner.db")
         self.orders = DeliveryStore(self.db)
         self.orders.configure("1", "2", "3", "Staff")
+        StaffShifts(self.db).clock_in("3", "Staff", "2")
         self.bonus = self.orders.daily_bonus
         for name in ("Host", "Second", "Third"):
             Accounts(self.db).request_access(name, "dinerx", "first_pet", "buddy")

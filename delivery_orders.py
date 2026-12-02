@@ -10,6 +10,9 @@ from daily_bonus import DailyBonus
 from crew import CrewStore
 
 from snr_core import DEALS, normalize_name, utc_now
+from staff_shifts import StaffShifts
+
+NO_STAFF_MESSAGE = "No staff are currently clocked in. Pickup and delivery are temporarily unavailable."
 
 ACTIVE_STATUSES = ("pending", "accepted", "on_way", "arrived", "ready_for_pickup", "processing")
 SERVICE_MODES = {
@@ -43,6 +46,7 @@ ANNOUNCEMENT_STYLES = {"info", "promo", "urgent"}
 class DeliveryStore:
     def __init__(self, db):
         self.db = db
+        StaffShifts(db)
         with db.connect() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS web_delivery_settings (
@@ -190,6 +194,11 @@ class DeliveryStore:
     def configured(self):
         with self.db.connect() as conn:
             return conn.execute("SELECT 1 FROM web_delivery_settings WHERE id=1").fetchone() is not None
+
+    def staff_available(self):
+        with self.db.connect() as conn:
+            config = conn.execute("SELECT guild_id FROM web_delivery_settings WHERE id=1").fetchone()
+            return bool(config and StaffShifts.on_duty(conn, config["guild_id"]))
 
     def service_mode(self):
         with self.db.connect() as conn:
@@ -563,6 +572,8 @@ class DeliveryStore:
             service_mode = service["mode"] if service else "open"
             if service_mode == "closed":
                 raise ValueError("Casey’s Diner is currently closed. Please try again when we reopen.")
+            if fulfillment_type in ("pickup", "delivery") and not StaffShifts.on_duty(conn, config["guild_id"]):
+                raise ValueError(NO_STAFF_MESSAGE)
             if fulfillment_type == "delivery" and service_mode in ("pickup_only", "delivery_paused"):
                 raise ValueError("Deliveries are currently paused. Pickup ordering is still open.")
             customer = conn.execute("SELECT * FROM customers WHERE customer_key=?", (key,)).fetchone()

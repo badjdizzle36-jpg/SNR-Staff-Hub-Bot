@@ -1973,7 +1973,7 @@ class ShiftToolsView(discord.ui.View):
         changed = shifts.clock_in(interaction.user.id, str(interaction.user), interaction.guild_id)
         await send_ephemeral(
             interaction,
-            "🟢 You are clocked in. Website delivery ordering is now available."
+            "🟢 You are clocked in for website pickup and delivery."
             if changed else "ℹ️ You are already clocked in.", delete_after=5)
 
     @discord.ui.button(label="Clock Off", emoji="🔴", style=discord.ButtonStyle.danger)
@@ -1984,7 +1984,8 @@ class ShiftToolsView(discord.ui.View):
         remaining = len(shifts.active(interaction.guild_id))
         await send_ephemeral(
             interaction,
-            (f"🔴 You are clocked off. {remaining} staff member(s) remain available for delivery."
+            (f"🔴 You are clocked off. {remaining} staff member(s) remain on duty for website orders."
+             if changed and remaining else "🔴 You are clocked off. Website pickup and delivery are paused."
              if changed else "ℹ️ You were not clocked in."), delete_after=5)
 
     @discord.ui.button(label="Who’s Clocked In", emoji="🕒", style=discord.ButtonStyle.secondary)

@@ -6,6 +6,7 @@ from customer_services import CustomerServices
 import diner_pass
 from delivery_orders import DeliveryStore
 from snr_core import SNRDatabase
+from staff_shifts import StaffShifts
 
 
 class PassAdminTests(unittest.TestCase):
@@ -15,6 +16,7 @@ class PassAdminTests(unittest.TestCase):
         self.db = SNRDatabase(tmp.name + "/db")
         self.orders = DeliveryStore(self.db)
         self.orders.configure("1", "2", "3", "Staff")
+        StaffShifts(self.db).clock_in("3", "Staff", "2")
         Accounts(self.db).request_access("Pass Tester", "dinerx", "first_pet", "buddy")
         with self.db.connect() as conn:
             conn.execute("UPDATE customers SET loyalty_points=14 WHERE customer_key='pass tester'")

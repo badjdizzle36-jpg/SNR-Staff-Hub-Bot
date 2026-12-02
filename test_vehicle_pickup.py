@@ -4,6 +4,7 @@ import unittest
 from customer_accounts import Accounts
 from delivery_orders import DeliveryStore
 from snr_core import SNRDatabase
+from staff_shifts import StaffShifts
 
 
 class VehiclePickupTests(unittest.TestCase):
@@ -13,6 +14,7 @@ class VehiclePickupTests(unittest.TestCase):
         db = SNRDatabase(tmp.name + "/diner.db")
         self.orders = DeliveryStore(db)
         self.orders.configure("1", "2", "3", "Staff")
+        StaffShifts(db).clock_in("3", "Staff", "2")
         for name in ("Driver One", "Driver Two"):
             Accounts(db).request_access(name, "dinerx", "first_pet", "buddy")
 

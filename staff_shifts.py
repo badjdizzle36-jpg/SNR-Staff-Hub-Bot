@@ -82,6 +82,11 @@ class StaffShifts:
                                     (str(guild_id),)).fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def on_duty(conn, guild_id):
+        return conn.execute("SELECT 1 FROM staff_shifts WHERE guild_id=? AND expires>? LIMIT 1",
+                            (str(guild_id), time.time())).fetchone() is not None
+
     def drivers_available(self):
         with self.db.connect() as conn:
             conn.execute("DELETE FROM staff_shifts WHERE expires<=?", (time.time(),))

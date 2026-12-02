@@ -957,3 +957,9 @@ button, .back, .diner-auth form[action="/login"] button {
 .pass-exchange p { margin: .2rem 0 0; color: #d3e0e5; font-size: .85rem; }
 .pass-exchange form { margin: 0; }
 .crew-panel > h3 { margin: 0; padding: .65rem .8rem .3rem; color: #ffdfae; }
+
+.staff-off-duty { display: none; }
+#customer-app[data-no-staff] .staff-off-duty { display: block; }
+#customer-app[data-no-staff] :is(.staff-online, .delivery-form, .friends-checkout, .reorder-button, .diner-bonus button, [data-pass-use]) {
+  display: none;
+}
