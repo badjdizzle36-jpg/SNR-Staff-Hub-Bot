@@ -2834,10 +2834,21 @@ def delivery_order_embed(row):
     if fulfillment == 'instore':
         icon, order_type = '💳', 'IN-STORE'
         status = 'PAYMENT CONFIRMED — SALE RECORDED' if row['status'] == 'paid' else 'CUSTOMER AT COUNTER — CONFIRM PAYMENT' if row['status'] == 'pending' else status
+    if row.get("pickup_bay"):
+        icon, order_type = "🚘", "VEHICLE PICKUP"
     embed = branded_embed(title=f"{icon} {order_type} ORDER #{row['id']}", colour=colours.get(row['status'], discord.Colour.orange()))
     embed.add_field(name='Customer', value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name='Total Owed', value=f"**{money(row['price'])}**", inline=True)
     embed.add_field(name='Status', value=f"**{status}**", inline=True)
+    if row.get("pickup_bay"):
+        if row["status"] == "paid":
+            arrival = "Vehicle pickup completed."
+        elif row["status"] == "cancelled":
+            arrival = "Vehicle pickup cancelled."
+        else:
+            arrival = ("Customer checked in. Bring the order to their vehicle."
+                       if row.get("bay_arrived_at") else "Awaiting customer check-in.")
+        embed.add_field(name=f'Outside · Bay {row["pickup_bay"]}', value=arrival, inline=False)
     if fulfillment == 'instore':
         embed.description = 'Check the customer name and basket, collect the total owed, then press **Confirm Payment** once. Rewards are added automatically.'
     if row['status'] in ACTIVE_STATUSES:
@@ -3379,6 +3390,24 @@ async def notify_delivery_orders():
             orders.notified(row['id'], message.id)
         except Exception:
             logging.exception('Delivery alert failed; will retry: %s', row['id'])
+
+    for row in orders.pending_bay_alerts():
+        try:
+            channel = await routed_alert_channel(row, "active_orders")
+            if not channel or channel.permissions_for(channel.guild.default_role).view_channel:
+                continue
+            mention, allowed = staff_ping(channel)
+            name = discord.utils.escape_markdown(row["customer_name"])
+            arrival = f'🚘 **Vehicle check-in · Bay {row["pickup_bay"]}** · Order #{row["id"]} · {name}'
+            await channel.send(content=f"{mention} {arrival}" if mention else arrival, allowed_mentions=allowed)
+            orders.bay_alerted(row["id"])
+            try:
+                message = channel.get_partial_message(int(row["message_id"]))
+                await message.edit(embed=delivery_order_embed(orders.get(row["id"])))
+            except discord.HTTPException:
+                logging.warning("Vehicle check-in sent, but the active ticket could not be refreshed: %s", row["id"])
+        except Exception:
+            logging.exception("Vehicle check-in alert failed; will retry: %s", row["id"])
 
 
 @tasks.loop(seconds=30)

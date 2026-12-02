@@ -16,6 +16,19 @@ def _form(token, group_id, content, css=""):
             f'<input type="hidden" name="group_id" value="{group_id}">{content}</form>')
 
 
+def vehicle_bay_picker(selected=None, *, checkin=False):
+    spots = ((1, "Bay 1", "Outside the diner"), (2, "Bay 2", "Outside the diner"))
+    if not checkin:
+        spots = (("", "Inside", "Collect at the counter"), *spots)
+    choices = "".join(
+        f'<label><input type="radio" name="pickup_bay" value="{bay}"'
+        f'{" checked" if bay == (selected or "") else ""}><span><strong>{name}</strong><small>{caption}</small></span></label>'
+        for bay, name, caption in spots
+    )
+    legend = "Where are you parked?" if checkin else "Where should we meet you?"
+    return f'<fieldset class="bay-picker"><legend>{legend}</legend><div class="bay-choices">{choices}</div></fieldset>'
+
+
 def render_groups(groups, owner, token, delivery_open, delivery_fee, offer=None):
     invitations = [g for g in groups if g["my_state"] == "invited"]
     drafts = [g for g in groups if g["status"] == "draft" and g["my_state"] != "invited"]
@@ -98,7 +111,7 @@ def _draft(group, owner, token, delivery_open, delivery_fee, offer):
                 bonus = (f'<p class="diner-bonus-checkout" data-group-bonus="{fulfilment}" data-revision="{revision}"{hidden}>'
                          f'{escape(bonus_label(offer))} for the organiser after payment.</p>'
                          f'<input type="hidden" name="bonus_offer" value="{value}">')
-            controls += _form(token, group_id, mode + location + bonus + "<p>The host pays the full total. Only people who joined and marked Ready are included.</p>" + _button("checkout", "Place group order"), "friends-checkout")
+            controls += _form(token, group_id, mode + vehicle_bay_picker() + location + bonus + "<p>The host pays the full total. Only people who joined and marked Ready are included.</p>" + _button("checkout", "Place group order"), "friends-checkout")
         controls += _form(token, group_id, _button("close", "Close group", "secondary"), "friends-actions")
     else:
         controls = _form(token, group_id, _button("decline", "Leave group", "secondary"), "friends-actions")

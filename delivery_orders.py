@@ -131,6 +131,9 @@ class DeliveryStore:
                 ("voucher_code", "TEXT"),
                 ("voucher_discount", "INTEGER NOT NULL DEFAULT 0"),
                 ("diner_pass_stamps", "INTEGER NOT NULL DEFAULT 0"),
+                ("pickup_bay", "INTEGER"),
+                ("bay_arrived_at", "TEXT"),
+                ("bay_alerted_at", "TEXT"),
             ):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE web_delivery_orders ADD COLUMN {name} {definition}")
@@ -446,11 +449,14 @@ class DeliveryStore:
 
     def create_cart_authenticated(self, customer_key, quantities, postal, request_key, notes="",
                                   discount_code="", fulfillment_type="delivery", voucher_code="",
-                                  diner_pass_reward=0, *, group_items=None, connection=None, bonus_offer=""):
+                                  diner_pass_reward=0, *, group_items=None, connection=None, bonus_offer="", pickup_bay=None):
         key = normalize_name(customer_key)
         fulfillment_type = str(fulfillment_type or "delivery").strip().lower()
         if fulfillment_type not in ("delivery", "pickup", "instore"):
             raise ValueError("Choose In Store, Delivery or Pickup.")
+        if pickup_bay not in (None, "", 1, 2, "1", "2"):
+            raise ValueError("Choose vehicle Bay 1 or Bay 2.")
+        pickup_bay = int(pickup_bay) if pickup_bay and fulfillment_type == "pickup" else None
         postal = " ".join(str(postal).strip().split())
         notes = " ".join(str(notes).strip().split())
         if fulfillment_type == "delivery" and not 2 <= len(postal) <= 80:
@@ -588,12 +594,12 @@ class DeliveryStore:
                 (customer_key,customer_name,deal_key,deal_name,price,postal,request_key,created_at,
                  channel_id,guild_id,items_json,notes,status_updated_at,subtotal,delivery_fee,
                  discount_amount,discount_code,membership_level,fulfillment_type,birthday_discount,
-                 birthday_reward_year,voucher_code,voucher_discount,diner_pass_stamps)
-                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 birthday_reward_year,voucher_code,voucher_discount,diner_pass_stamps,pickup_bay)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (key, customer["display_name"], "cart", description, total, postal, request_key, utc_now(),
                  config["channel_id"], config["guild_id"], items_json, notes, utc_now(), subtotal,
                  delivery_fee, discount_amount, entered_code or None, membership["name"], fulfillment_type,
-                 birthday_discount, birthday_year, voucher_code or None, voucher_discount, pass_stamps))
+                 birthday_discount, birthday_year, voucher_code or None, voucher_discount, pass_stamps, pickup_bay))
             self.daily_bonus.reserve(conn, cursor.lastrowid, key, fulfillment_type, subtotal,
                                      total - delivery_fee, items, bonus_offer)
             if voucher_code:
@@ -606,6 +612,40 @@ class DeliveryStore:
                        f"code={entered_code};membership={membership['name']};type={fulfillment_type};"
                        f"postal={postal};notes={notes}")
             return dict(conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (cursor.lastrowid,)).fetchone())
+
+    def check_in_bay(self, customer_key, order_id, bay):
+        if str(bay) not in ("1", "2"):
+            raise ValueError("Choose the bay where you are parked.")
+        bay = int(bay)
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            order = conn.execute("SELECT * FROM web_delivery_orders WHERE id=? AND customer_key=?",
+                                 (order_id, normalize_name(customer_key))).fetchone()
+            if (not order or order["fulfillment_type"] != "pickup" or not order["pickup_bay"]
+                    or order["status"] not in ACTIVE_STATUSES):
+                raise ValueError("This order is unavailable for vehicle check-in.")
+            if order["bay_arrived_at"]:
+                return
+            occupied = conn.execute("""SELECT 1 FROM web_delivery_orders
+                WHERE guild_id=? AND pickup_bay=? AND bay_arrived_at IS NOT NULL
+                AND status IN ('pending','accepted','ready_for_pickup','processing')""",
+                (order["guild_id"], bay)).fetchone()
+            if occupied:
+                raise ValueError(f"Bay {bay} is already checked in. Use the other bay if it is free, or try again shortly.")
+            conn.execute("UPDATE web_delivery_orders SET pickup_bay=?,bay_arrived_at=? WHERE id=?",
+                         (bay, utc_now(), order_id))
+            self.audit(conn, "vehicle_pickup_checkin", f"order={order_id};bay={bay}")
+
+    def pending_bay_alerts(self):
+        with self.db.connect() as conn:
+            return [dict(row) for row in conn.execute("""SELECT * FROM web_delivery_orders
+                WHERE bay_arrived_at IS NOT NULL AND bay_alerted_at IS NULL
+                AND message_id IS NOT NULL AND status IN ('pending','accepted','ready_for_pickup','processing')
+                ORDER BY bay_arrived_at LIMIT 20""")]
+
+    def bay_alerted(self, order_id):
+        with self.db.connect() as conn:
+            conn.execute("UPDATE web_delivery_orders SET bay_alerted_at=? WHERE id=?", (utc_now(), order_id))
 
     def create_authenticated(self, customer_key, deal_key, postal, request_key):
         if deal_key not in DEALS:

@@ -198,7 +198,7 @@ class GroupOrders:
                 order = self.orders.create_cart_authenticated(
                     customer_key, {}, data.get("postal", ""), "group:" + secrets.token_hex(16),
                     fulfillment_type=mode, group_items=lines, connection=conn,
-                    bonus_offer=data.get("bonus_offer", ""))
+                    bonus_offer=data.get("bonus_offer", ""), pickup_bay=data.get("pickup_bay", ""))
                 conn.execute("UPDATE friend_groups SET status='submitted',order_id=? WHERE id=?", (order["id"], group_id))
                 return order["id"]
             else:
