@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import html
 import json
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -53,7 +54,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=19"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=20"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -545,7 +546,7 @@ def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str
 
     title, prize = html.escape(raffle["title"]), html.escape(raffle["prize"])
     status = raffle["status"]
-    is_quad = any("yagiza" in value.casefold() or "h2q" in value.casefold()
+    is_quad = any(re.search(r"\b(?:yagiza|h2q|quad[ -]+bike)\b", value, re.IGNORECASE)
                   for value in (raffle["title"], raffle["prize"]))
     art = ('''<img class="raffle-prize-art" src="/raffle-yagiza.webp" loading="lazy" decoding="async"
            alt="Candy-red Yagiza H2Q Street quad outside Casey’s neon-lit diner" width="1122" height="1402">'''
@@ -557,16 +558,16 @@ def raffle_section(customer: dict, raffles: RaffleStore, form_token: str) -> str
     facts = (f'<div class="raffle-ticket"><div><strong>£{price:,}</strong><span>Per number</span></div>'
              f'<div><strong>{count}</strong><span>Total numbers</span></div>'
              f'<div><strong>{limit}</strong><span>Max per account</span></div></div>')
-    if status in ("open", "closed"):
-        prize_display = f'<div class="raffle-quad-ticket">{art}{facts}</div>' if art else facts
-    else:
-        prize_display = art
+    image_class = " raffle-feature-with-art" if art else ""
     hero = f'''<header class="raffle-feature">
-      <div class="raffle-feature-copy">
-        <div class="raffle-kicker"><span>Casey’s Diner Raffle</span><strong class="raffle-state">{status_label}</strong></div>
-        <h2 id="raffle-prize-title">{prize}</h2>{f'<p>{title}</p>' if title != prize else ''}
+      <div class="raffle-feature-banner{image_class}">
+        {art}
+        <div class="raffle-feature-copy">
+          <div class="raffle-kicker"><span>Casey’s Diner Raffle</span><strong class="raffle-state">{status_label}</strong></div>
+          <h2 id="raffle-prize-title">{prize}</h2>{f'<p>{title}</p>' if title != prize else ''}
+        </div>
       </div>
-      {prize_display}
+      {facts if status in ("open", "closed") else ""}
     </header>'''
     info = (f'data-raffle-id="{int(raffle["id"])}" data-raffle-status="{status}" '
             f'data-raffle-confirmed="{int(raffle["confirmed_numbers"])}" '

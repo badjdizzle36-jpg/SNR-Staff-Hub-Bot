@@ -884,20 +884,37 @@ button, .back, .diner-auth form[action="/login"] button {
   .raffle-reserve button { width: 100%; }
 }
 
-.raffle-quad-ticket {
+.raffle-feature-with-art {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   isolation: isolate;
-  background: #141923;
+  background: #2b1b28;
 }
-.raffle-quad-ticket > .raffle-prize-art,
-.raffle-quad-ticket > .raffle-ticket { grid-area: 1 / 1; }
-.raffle-quad-ticket > .raffle-prize-art { border: 0; }
-.raffle-quad-ticket > .raffle-ticket {
-  align-self: end;
-  color: #fff2dc;
-  border-top: 1px solid #df9e8099;
-  background: linear-gradient(180deg, #241821c9, #120f18f7);
-  text-shadow: 0 1px 3px #050406;
+.raffle-feature-with-art > .raffle-prize-art,
+.raffle-feature-with-art > .raffle-feature-copy,
+.raffle-feature-with-art::after { grid-area: 1 / 1; }
+.raffle-feature-with-art > .raffle-prize-art {
+  width: 70%;
+  justify-self: end;
+  align-self: center;
+  border: 0;
 }
-.raffle-quad-ticket .raffle-ticket > div + div { border-color: #e2b99c85; }
+.raffle-feature-with-art::after {
+  content: "";
+  background: linear-gradient(90deg, #2b1b28 21%, #271b27ed 34%, #20172044 54%, transparent 70%);
+  pointer-events: none;
+}
+.raffle-feature-with-art > .raffle-feature-copy {
+  position: relative;
+  z-index: 1;
+  align-self: start;
+  text-shadow: 0 2px 6px #1a1018;
+}
+@media (max-width: 560px) {
+  .raffle-feature-with-art > .raffle-prize-art { width: 100%; align-self: end; }
+  .raffle-feature-with-art > .raffle-feature-copy { padding-bottom: 26%; }
+  .raffle-feature-with-art::after {
+    background: linear-gradient(180deg, #2b1b28ed 1%, #231722b3 33%, #20172022 62%, transparent);
+  }
+}
