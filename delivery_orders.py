@@ -132,6 +132,7 @@ class DeliveryStore:
                 ("voucher_code", "TEXT"),
                 ("voucher_discount", "INTEGER NOT NULL DEFAULT 0"),
                 ("diner_pass_stamps", "INTEGER NOT NULL DEFAULT 0"),
+                ("diner_pass_reward_snapshot", "TEXT"),
                 ("pickup_bay", "INTEGER"),
                 ("bay_arrived_at", "TEXT"),
                 ("bay_alerted_at", "TEXT"),
@@ -442,12 +443,49 @@ class DeliveryStore:
         key = normalize_name(customer_key)
         with self.db.connect() as conn:
             conn.execute("BEGIN")
-            stamps = max(0, min(diner_pass.MAX_STAMPS, diner_pass.balance(conn, key)))
-            reserved = conn.execute("""SELECT id, diner_pass_stamps FROM web_delivery_orders
-                WHERE customer_key=?
-                AND status IN ('pending','accepted','on_way','arrived','ready_for_pickup','processing')""", (key,)).fetchone()
-        return {"stamps": stamps, "order_id": int(reserved["id"]) if reserved else None,
-                "reserved_stamps": int(reserved["diner_pass_stamps"]) if reserved else 0}
+            balance = diner_pass.balance(conn, key)
+            stamps = max(0, min(diner_pass.MAX_STAMPS, balance))
+            reserved = conn.execute("""SELECT id,diner_pass_stamps,diner_pass_reward_snapshot FROM web_delivery_orders
+                WHERE customer_key=? AND status IN ('pending','accepted','on_way','arrived','ready_for_pickup','processing')""",
+                (key,)).fetchone()
+            tiers = diner_pass.reward_tiers(conn)
+            cost = diner_pass.point_cost(conn)
+        reservation = dict(reserved) if reserved else {}
+        return {"stamps": stamps, "order_id": reservation.get("id"),
+                "reserved_stamps": reservation.get("diner_pass_stamps", 0),
+                "reserved_reward": diner_pass.snapshot(diner_pass.order_reward(reservation)),
+                "tiers": tiers, "point_cost": cost, "exchange_available": balance >= 0}
+
+    def exchange_pass_point_balance(self, customer_key, nonce, expected_cost):
+        key = normalize_name(customer_key)
+        if not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            raise ValueError("Refresh Rewards and try the exchange again.")
+        event_key = f"points:{key}:{nonce}"
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM diner_pass_events WHERE event_key=?", (event_key,)).fetchone():
+                return
+            balance = diner_pass.balance(conn, key)
+            if balance < 0:
+                raise ValueError("A refunded visit needs to be made up by a paid visit before exchanging points.")
+            if balance >= diner_pass.MAX_STAMPS:
+                raise ValueError("Use your full Diner Pass before exchanging more points.")
+            if conn.execute("""SELECT 1 FROM web_delivery_orders WHERE customer_key=?
+                AND status IN ('pending','accepted','on_way','arrived','ready_for_pickup','processing')""", (key,)).fetchone():
+                raise ValueError("Finish your current order before exchanging points for a stamp.")
+            held = 0
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='custom_reward_requests'").fetchone():
+                held = conn.execute("""SELECT COALESCE(SUM(points_cost),0) FROM custom_reward_requests
+                    WHERE customer_key=? AND status='pending'""", (key,)).fetchone()[0]
+            cost = diner_pass.point_cost(conn)
+            if str(cost) != str(expected_cost):
+                raise ValueError("The points exchange rate changed. Refresh Rewards to review it.")
+            changed = conn.execute("""UPDATE customers SET loyalty_points=loyalty_points-?,updated_at=?
+                WHERE customer_key=? AND loyalty_points>=?""", (cost, utc_now(), key, cost + held))
+            if not changed.rowcount:
+                raise ValueError("You don’t have enough available points. Pending rewards keep their points until staff decide.")
+            diner_pass.event(conn, key, event_key, 1, utc_now())
+            self.audit(conn, "diner_pass_exchange", f"customer={key};points={cost}")
 
     def create_cart_authenticated(self, customer_key, quantities, postal, request_key, notes="",
                                   discount_code="", fulfillment_type="delivery", voucher_code="",
@@ -596,12 +634,13 @@ class DeliveryStore:
                 (customer_key,customer_name,deal_key,deal_name,price,postal,request_key,created_at,
                  channel_id,guild_id,items_json,notes,status_updated_at,subtotal,delivery_fee,
                  discount_amount,discount_code,membership_level,fulfillment_type,birthday_discount,
-                 birthday_reward_year,voucher_code,voucher_discount,diner_pass_stamps,pickup_bay)
-                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 birthday_reward_year,voucher_code,voucher_discount,diner_pass_stamps,pickup_bay,diner_pass_reward_snapshot)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (key, customer["display_name"], "cart", description, total, postal, request_key, utc_now(),
                  config["channel_id"], config["guild_id"], items_json, notes, utc_now(), subtotal,
                  delivery_fee, discount_amount, entered_code or None, membership["name"], fulfillment_type,
-                 birthday_discount, birthday_year, voucher_code or None, voucher_discount, pass_stamps, pickup_bay))
+                 birthday_discount, birthday_year, voucher_code or None, voucher_discount, pass_stamps, pickup_bay, diner_pass.snapshot(
+                     diner_pass.reward_at(pass_stamps, diner_pass.reward_tiers(conn))) if pass_stamps else None))
             self.daily_bonus.reserve(conn, cursor.lastrowid, key, fulfillment_type, subtotal,
                                      total - delivery_fee, items, bonus_offer)
             if voucher_code:

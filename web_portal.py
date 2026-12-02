@@ -54,7 +54,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=22"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=23"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -190,10 +190,12 @@ def rating_popup(customer: dict, orders: DeliveryStore, form_token: str) -> str:
     return f'''<div class="rating-overlay" id="rating-popup" role="dialog" aria-modal="true" aria-labelledby="rating-title"><div class="rating-popup"><div class="label">✅ ORDER #{int(latest["id"])} COMPLETE</div><h2 id="rating-title">How was your order?</h2><p>Rate your {subject} with <strong>{staff_name}</strong>.</p><form method="post" action="/review"><input type="hidden" name="review_request_key" value="{html.escape(form_token, quote=True)}"><input type="hidden" name="order_id" value="{int(latest["id"])}"><div class="rating-options" aria-label="Choose a rating from 1 to 5 stars">{star_buttons}</div><div class="low-rating-reason" id="low-rating-reason"><label><strong>What went wrong?</strong><select name="issue_category"><option value="" selected>Choose a reason</option>{issues}</select></label><p class="muted">A 1–2 star rating alerts diner management so we can help.</p></div><input type="text" name="comment" maxlength="250" placeholder="Optional short review" aria-label="Optional review"><button type="submit">Send My Rating</button><button class="later" id="rating-later" type="button">Maybe later</button></form>{help_box}</div></div>'''
 
 
-def pass_panel(state):
+def pass_panel(state, points, form_token):
     stamps = state["stamps"]
-    reward = diner_pass.reward_at(stamps)
-    reserved = diner_pass.reward_at(state["reserved_stamps"])
+    tiers = state["tiers"]
+    reward = diner_pass.reward_at(stamps, tiers)
+    reserved = diner_pass.order_reward({"diner_pass_reward_snapshot": state["reserved_reward"],
+                                        "diner_pass_stamps": state["reserved_stamps"]})
     if reserved:
         message = f'{reserved.title} is attached to order #{state["order_id"]}.'
         action = '<button type="button" data-tab-target="order">Track my order</button>'
@@ -201,30 +203,45 @@ def pass_panel(state):
         message = f'Order #{state["order_id"]} is in progress. Check back once staff confirm payment.'
         action = '<button type="button" data-tab-target="order">Track my order</button>'
     elif reward:
-        message = f'Unlocked: {reward.title}. {4 - stamps} to go for the Mystery Box reward.' if stamps < 4 else 'Mystery Box reward unlocked.'
+        message = f"Unlocked: {reward.title}. {reward.contents}."
+        if stamps < 4:
+            message += f" {4 - stamps} more to reach Visit 4."
         action = '<button type="button" data-tab-target="order" data-pass-use>Use my reward</button>'
     else:
-        message = 'Your first paid visit unlocks free fries.'
+        message = f'Your first stamp unlocks {tiers[0]["title"]}.'
         action = '<button type="button" data-tab-target="order">Start an order</button>'
     tray = "".join(
-        f'<li class="{"earned" if index <= stamps else ""}"><div class="pass-food" aria-hidden="true"><span class="pass-photo" data-food="{item.artwork}"></span></div>'
-        f'<strong>{item.item}</strong><small>{"Unlocked" if index <= stamps else f"Visit {index}"}</small></li>'
-        for index, item in enumerate(diner_pass.REWARDS, 1)
+        f'<li class="{"earned" if index <= stamps else ""}"><div class="pass-food" aria-hidden="true"><span class="pass-photo" data-food="{item["artwork"]}"></span></div>'
+        f'<strong>{html.escape(item["item"])}</strong><small>{"Unlocked" if index <= stamps else f"Visit {index}"}</small></li>'
+        for index, item in enumerate(tiers, 1)
     )
+    cost = state["point_cost"]
+    exchange = ""
+    if stamps < diner_pass.MAX_STAMPS and not state["order_id"] and state["exchange_available"]:
+        exchange = f'''<form action="/pass-exchange" method="post">
+          <input type="hidden" name="pass_token" value="{html.escape(form_token, quote=True)}">
+          <input type="hidden" name="nonce" value="{secrets.token_hex(16)}">
+          <input type="hidden" name="point_cost" value="{cost}">
+          <button type="submit" class="secondary" data-points-cost="{cost}" {"disabled" if points < cost else ""}>Use {cost} points for 1 stamp</button>
+        </form>'''
     return f'''<section id="reward-pass" class="pass-panel" data-pass-stamps="{stamps}" data-pass-order="{state["order_id"] or ""}" tabindex="-1">
       <div class="pass-heading"><div><h3>Diner Pass</h3><p>Earn one stamp per paid meal order or counter purchase.</p></div>
       <strong class="pass-count">{stamps} / 4</strong></div>
       <ol class="pass-tray" aria-label="Diner Pass rewards">{tray}</ol>
       <div class="pass-bottom"><p role="status">{html.escape(message)}</p>{action}</div>
+      <div class="pass-exchange" id="reward-points"><div>
+        <strong><span data-loyalty-balance>{points:,}</span> points for your Pass</strong>
+        <p>Every {cost} points can be exchanged for one stamp. Unused points stay on your account.</p>
+      </div>{exchange}</div>
       <details class="pass-rules"><summary>How it works</summary>
-      <p>Earn one stamp per paid meal order or counter purchase, up to four. Each stamp adds to your current reward.
+      <p>Earn one stamp per paid meal order or counter purchase, up to four. Each stamp advances you to the next visit reward.
       Use it on a paid pickup or delivery order. That order uses your tray and does not earn a stamp.
       A cancelled order releases the reward.</p></details>
     </section>'''
 
 
 def pass_reward_line(order):
-    reward = diner_pass.reward_at(order.get("diner_pass_stamps", 0))
+    reward = diner_pass.order_reward(order)
     if not reward:
         return ""
     status = {"paid": "redeemed", "cancelled": "released", "wasted_journey": "released"}.get(
@@ -293,7 +310,7 @@ def quick_order_panel(rows, active, orders, service_mode, delivery_open, fee, pa
     total = sum(DEALS[key].price * qty for key, qty in quantities.items())
     mode = "delivery" if previous_mode == "delivery" and delivery_open else "pickup"
     method = "Pickup &amp; delivery available" if delivery_open else "Click &amp; Collect available"
-    reward = diner_pass.reward_at(pass_state["stamps"]) if not pass_state["order_id"] else None
+    reward = diner_pass.reward_at(pass_state["stamps"], pass_state["tiers"]) if not pass_state["order_id"] else None
     reward_hint = f'<p class="home-order-reward">{html.escape(reward.title)} ready to add at checkout</p>' if reward else ""
     payload = html.escape(json.dumps(quantities, separators=(",", ":")), quote=True)
     summary = names if has_usual else f"{deal.food} food + {deal.drinks} drink"
@@ -530,7 +547,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
             voucher_select = (f'<label><strong>Use a voucher</strong><select name="voucher_code"><option value="">No voucher</option>{voucher_options}</select></label>'
                               if checkout_vouchers else "")
             pass_state = orders.diner_pass_status(customer["customer_key"])
-            pass_reward = diner_pass.reward_at(pass_state["stamps"])
+            pass_reward = diner_pass.reward_at(pass_state["stamps"], pass_state["tiers"])
             pass_checkout = ""
             if pass_reward and not pass_state["order_id"]:
                 pass_checkout = f'''<label class="pass-checkout" id="pass-checkout">
@@ -821,8 +838,8 @@ def crew_panel(store, customer):
     roster = ("<ul class='crew-invites'>" + "".join(
         f'<li><strong>{html.escape(row["display_name"])}</strong><span>{status(row)}</span></li>' for row in invites
     ) + "</ul>") if invites else ""
-    return f'''<details class="crew-panel"><summary>Casey’s Crew</summary>
-        <div class="crew-body">{intro}{mine_line}{roster}</div></details>'''
+    return f'''<section class="crew-panel" aria-labelledby="crew-title"><h3 id="crew-title">Casey’s Crew</h3>
+        <div class="crew-body">{intro}{mine_line}{roster}</div></section>'''
 
 
 def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shifts: StaffShifts,
@@ -867,26 +884,6 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     else:
         service_text, service_class = "DELIVERY OPEN", "quick-open"
     points = int(customer["loyalty_points"])
-    reward_options = "".join(
-        f'<option value="{html.escape(row["code"], quote=True)}" data-points-cost="{int(row["points_cost"])}"'
-        f'{" disabled" if int(row["points_cost"]) > points else ""}>'
-        f'{html.escape(row["name"])} · {int(row["points_cost"])} points</option>'
-        for row in services.catalog()
-    )
-    reward_form = (f"""<form method="post" action="/reward-choice">
-        <input type="hidden" name="service_request_key" value="{html.escape(service_token, quote=True)}">
-        <label for="loyalty-reward">Choose a reward</label>
-        <select id="loyalty-reward" name="reward_code" required>
-        <option value="" disabled selected>Select a reward</option>{reward_options}</select>
-        <button type="submit">Request reward</button></form>""" if reward_options
-        else '<p>There are no rewards available right now.</p>')
-    loyalty = f"""<details class="rewards-points" id="reward-points">
-      <summary><span><strong data-loyalty-balance>{points:,}</strong> loyalty points</span>
-        <span class="rewards-points-action">Use points</span></summary>
-      <div class="rewards-points-body">
-        <p>Spend points on individual rewards. Points are deducted when staff approve your request.</p>
-        {reward_form}
-      </div></details>"""
     order_rows = orders.summary(customer["customer_key"])
     active_order = active_order_in(order_rows)
     action_rows = services.customer_actions(customer["customer_key"], 4)
@@ -953,7 +950,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
           <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
-          <div class="card-balance"><strong data-loyalty-balance>{points:,}</strong><span>LOYALTY POINTS</span></div>
+          <div class="card-balance"><strong data-loyalty-balance>{points:,}</strong><span>POINTS FOR DINER PASS</span></div>
           <div class="card-number" aria-label="Member card ending {card_suffix}">••••&nbsp; ••••&nbsp; ••••&nbsp; {card_suffix}</div>
           <div class="store-card-bottom"><span class="card-holder"><small>CARDHOLDER</small><span>{html.escape(customer["display_name"])}</span></span><button class="card-reward" type="button" data-tab-target="rewards">View rewards</button><span class="card-network" aria-label="Casey’s Diner membership card"><small>MEMBER</small>DINER</span></div>
         </section>
@@ -972,8 +969,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">
         <section class="rewards-hub" aria-labelledby="rewards-title">
           <h2 id="rewards-title">Your rewards</h2>
-          {loyalty}
-          {pass_panel(pass_state)}
+          {pass_panel(pass_state, points, service_token)}
           {crew_panel(orders.crew, customer["customer_key"])}
         </section>
       </div>
@@ -1227,8 +1223,7 @@ const fromLocation = () => {
     const hash = location.hash.slice(1);
     if (hash === "pass" || hash === "loyalty" || hash === "reward-points") {
         show("rewards");
-        if (hash === "pass") document.getElementById("reward-pass").focus();
-        else document.getElementById("reward-points").open = true;
+        document.getElementById("reward-pass").focus();
         return;
     }
     show(hash);
@@ -1436,7 +1431,6 @@ if (friends) {
     });
 }
 const passPanel = app.querySelector(".pass-panel");
-const pointsPanel = document.getElementById("reward-points");
 const passOrderForm = app.querySelector(".delivery-form");
 const basketSnapshot = () => passOrderForm
     ? new URLSearchParams(new FormData(passOrderForm)).toString() : "";
@@ -1452,7 +1446,7 @@ if (passPanel) setInterval(async () => {
             (String(state.stamps) !== passPanel.dataset.passStamps ||
              String(state.order_id || "") !== passPanel.dataset.passOrder)) {
             // A refresh could discard a basket in the hidden Order tab.
-            if (basketSnapshot() === initialBasket && !pointsPanel.open) location.reload();
+            if (basketSnapshot() === initialBasket) location.reload();
         }
     } catch (error) {}
 }, 5000);
@@ -1897,15 +1891,14 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     result = services.create_action(owner, data.get("action_type", ""),
                         data.get("order_id", "") or None, data.get("details", ""), key)
                     self.send_html(200, page("Request sent", f'''<section class="card"><div class="label">Live Action #{int(result["id"])}</div><h1>diner staff have been notified</h1><div class="notice">Your request is in the staff inbox. Its result will appear on your account.</div><a class="back" href="/account#home">Back to my account</a></section>'''))
-                elif path == "/reward-choice":
+                elif path == "/pass-exchange":
                     owner = self.owner()
-                    if not owner:
-                        raise ValueError("Your login has expired. Please log in again.")
-                    key = data.get("service_request_key", "")
-                    if not valid_form_token(owner, key):
-                        raise ValueError("This reward request has expired. Refresh your account and try again.")
-                    result = services.request_reward(owner, data.get("reward_code", ""), key)
-                    self.send_html(200, page("Reward requested", f'''<section class="card"><div class="label">Reward Request #{int(result["id"])}</div><h1>{html.escape(result["reward_name"])}</h1><div class="notice">Your request is saved for staff review. Your points are only deducted when staff approve the reward.</div><a class="back" href="/account#reward-points">Back to rewards</a></section>'''))
+                    if not owner or not valid_form_token(owner, data.get("pass_token", "")):
+                        raise ValueError("Refresh Rewards before exchanging points.")
+                    orders.exchange_pass_point_balance(owner, data.get("nonce", ""), data.get("point_cost", ""))
+                    self.redirect("/account#rewards")
+                elif path == "/reward-choice":
+                    self.redirect("/account#rewards")
                 else:
                     self.send_html(404, login_page("Page not found."))
             except (ValueError, UnicodeError, KeyError) as exc:

@@ -947,3 +947,13 @@ button, .back, .diner-auth form[action="/login"] button {
   font-variant-numeric: tabular-nums;
   font-weight: 900;
 }
+
+.pass-exchange {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem; margin-top: .7rem; padding: .55rem .65rem; border-radius: .5rem;
+  border: 1px solid #476671; background: #142832;
+}
+.pass-exchange strong { color: #b5eff3; }
+.pass-exchange p { margin: .2rem 0 0; color: #d3e0e5; font-size: .85rem; }
+.pass-exchange form { margin: 0; }
+.crew-panel > h3 { margin: 0; padding: .65rem .8rem .3rem; color: #ffdfae; }

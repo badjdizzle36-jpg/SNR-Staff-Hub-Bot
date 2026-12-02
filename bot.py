@@ -1363,6 +1363,90 @@ class CrewAdminView(discord.ui.View):
             await interaction.response.send_modal(CrewSettingsModal())
 
 
+def diner_pass_admin_embed():
+    with db.connect() as conn:
+        tiers = diner_pass.reward_tiers(conn)
+        cost = diner_pass.point_cost(conn)
+    embed = branded_embed(title="Diner Pass settings", colour=discord.Colour.gold())
+    embed.description = f"**{cost} points** can be exchanged for **1 stamp**."
+    for visit, tier in enumerate(tiers, 1):
+        embed.add_field(name=f'Visit {visit} · {tier["item"]}',
+                        value="\n".join((tier["title"], tier["contents"], f'Artwork · {tier["artwork"]}')), inline=False)
+    return embed
+
+
+class PassRewardEdit(discord.ui.Modal, title="Edit Diner Pass Reward"):
+    def __init__(self, visit, tier):
+        super().__init__()
+        self.visit = visit
+        self.item = discord.ui.TextInput(label="Visit card label", default=tier["item"], max_length=32)
+        self.name = discord.ui.TextInput(label="Reward name", default=tier["title"], max_length=70)
+        self.contents = discord.ui.TextInput(label="What staff hand out", default=tier["contents"], max_length=240)
+        self.artwork = discord.ui.TextInput(label="Artwork (fries, milkshake, burger, dessert)",
+                                           default=tier["artwork"], max_length=12)
+        for field in (self.item, self.name, self.contents, self.artwork):
+            self.add_item(field)
+
+    async def on_submit(self, interaction):
+        if not await require_owner(interaction):
+            return
+        try:
+            with db.connect() as conn:
+                diner_pass.save_reward(conn, self.visit, self.item.value, self.name.value,
+                                       self.contents.value, self.artwork.value)
+                orders.audit(conn, "diner_pass_reward_edited", f"visit={self.visit}",
+                             str(interaction.user.id), str(interaction.user))
+        except ValueError as error:
+            await send_ephemeral(interaction, str(error))
+            return
+        await send_ephemeral(interaction, f"Visit {self.visit} saved.", embed=diner_pass_admin_embed(), view=PassAdminView())
+
+
+class PassCostEdit(discord.ui.Modal, title="Diner Pass Exchange Rate"):
+    points = discord.ui.TextInput(label="Points for one stamp (1–100)", max_length=3)
+
+    async def on_submit(self, interaction):
+        if not await require_owner(interaction):
+            return
+        try:
+            amount = int(self.points.value)
+            if not 1 <= amount <= 100:
+                raise ValueError
+        except ValueError:
+            await send_ephemeral(interaction, "Enter a whole number from 1 to 100.")
+            return
+        with db.connect() as conn:
+            conn.execute("UPDATE diner_pass_settings SET point_cost=? WHERE id=1", (amount,))
+            orders.audit(conn, "diner_pass_rate_edited", f"cost={amount}",
+                         str(interaction.user.id), str(interaction.user))
+        await send_ephemeral(interaction, "Exchange rate saved.", embed=diner_pass_admin_embed(), view=PassAdminView())
+
+
+class PassAdminView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=180)
+        picker = discord.ui.Select(
+            placeholder="Choose Visit 1, 2, 3 or 4", row=1,
+            options=[discord.SelectOption(label=f"Visit {visit}", value=str(visit)) for visit in range(1, 5)],
+        )
+
+        async def edit(interaction):
+            if not await require_owner(interaction):
+                return
+            visit = int(picker.values[0])
+            with db.connect() as conn:
+                tier = diner_pass.reward_tiers(conn)[visit - 1]
+            await interaction.response.send_modal(PassRewardEdit(visit, tier))
+
+        picker.callback = edit
+        self.add_item(picker)
+
+    @discord.ui.button(label="Edit Points Exchange", style=discord.ButtonStyle.secondary, row=0)
+    async def exchange(self, interaction, button):
+        if await require_owner(interaction):
+            await interaction.response.send_modal(PassCostEdit())
+
+
 class OwnerAdminView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=180)
@@ -1540,6 +1624,11 @@ class OwnerAdminView(discord.ui.View):
     async def crew_admin(self, interaction, button):
         if await require_owner(interaction):
             await send_ephemeral(interaction, embed=crew_admin_embed(), view=CrewAdminView())
+
+    @discord.ui.button(label="Manage Diner Pass", style=discord.ButtonStyle.primary, row=4)
+    async def pass_admin(self, interaction, button):
+        if await require_owner(interaction):
+            await send_ephemeral(interaction, embed=diner_pass_admin_embed(), view=PassAdminView())
 
     @discord.ui.button(label="Post Announcement", emoji="📣", style=discord.ButtonStyle.success, row=4)
     async def post_announcement(self, interaction, button):
@@ -2951,7 +3040,7 @@ def delivery_order_embed(row):
             embed.add_field(name="Group reward", value="Add one free box of fries to share.", inline=False)
     else:
         embed.add_field(name='Order Items', value="\n".join(lines)[:1024] or row['deal_name'], inline=False)
-    reward = diner_pass.reward_at(row.get("diner_pass_stamps", 0))
+    reward = diner_pass.order_reward(row)
     if reward:
         reward_state = {"paid": "Redeemed", "cancelled": "Released", "wasted_journey": "Released"}.get(row["status"], "Include with order")
         embed.add_field(name=f"🎟️ Diner Pass · {reward_state}", value=reward.contents, inline=False)

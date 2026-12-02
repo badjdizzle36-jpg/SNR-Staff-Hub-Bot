@@ -1,5 +1,6 @@
 """Diner Pass stamps and reward descriptions shared by web and Discord."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import json
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ REWARDS = (
     Reward("Dessert", "dessert", "Mystery Box reward", "Fries + milkshake + burger + dessert"),
 )
 MAX_STAMPS = len(REWARDS)
+ARTWORK = ("fries", "milkshake", "burger", "dessert")
 
 
 def initialize(conn):
@@ -28,6 +30,49 @@ def initialize(conn):
     )""")
     conn.execute("""CREATE INDEX IF NOT EXISTS diner_pass_customer_events
                     ON diner_pass_events(customer_key)""")
+
+    conn.execute("""CREATE TABLE IF NOT EXISTS diner_pass_rewards (
+        visit INTEGER PRIMARY KEY CHECK(visit BETWEEN 1 AND 4),
+        item TEXT NOT NULL, artwork TEXT NOT NULL, title TEXT NOT NULL, contents TEXT NOT NULL
+    )""")
+    conn.executemany("""INSERT OR IGNORE INTO diner_pass_rewards (visit,item,artwork,title,contents)
+        VALUES(?,?,?,?,?)""", ((visit, reward.item, reward.artwork, reward.title, reward.contents)
+                              for visit, reward in enumerate(REWARDS, 1)))
+    conn.execute("""CREATE TABLE IF NOT EXISTS diner_pass_settings (
+        id INTEGER PRIMARY KEY CHECK(id=1), point_cost INTEGER NOT NULL DEFAULT 4
+    )""")
+    conn.execute("INSERT OR IGNORE INTO diner_pass_settings(id) VALUES (1)")
+
+
+def reward_tiers(conn):
+    return tuple(dict(row) for row in conn.execute(
+        "SELECT item,artwork,title,contents FROM diner_pass_rewards ORDER BY visit"
+    ))
+
+
+def point_cost(conn):
+    return int(conn.execute("SELECT point_cost FROM diner_pass_settings WHERE id=1").fetchone()[0])
+
+
+def save_reward(conn, visit, item, title, contents, artwork):
+    item, title, contents = (" ".join(value.split()) for value in (item, title, contents))
+    artwork = artwork.strip().lower()
+    if (not 1 <= visit <= MAX_STAMPS or not 1 <= len(item) <= 32
+            or not 1 <= len(title) <= 70 or not 1 <= len(contents) <= 240 or artwork not in ARTWORK):
+        raise ValueError("Enter a card label, reward name, fulfilment instructions, and an artwork choice.")
+    conn.execute("""UPDATE diner_pass_rewards SET item=?,title=?,contents=?,artwork=? WHERE visit=?""",
+                 (item, title, contents, artwork, visit))
+
+
+def snapshot(reward):
+    return json.dumps(asdict(reward)) if reward else None
+
+
+def order_reward(order):
+    saved = order.get("diner_pass_reward_snapshot")
+    if saved:
+        return Reward(**json.loads(saved))
+    return reward_at(order.get("diner_pass_stamps", 0))
 
 
 def balance(conn, customer_key):
@@ -64,5 +109,7 @@ def counter_visit_key(sale_id, source_ref):
     return f"sale:{sale_id}"
 
 
-def reward_at(stamps):
-    return REWARDS[stamps - 1] if 1 <= stamps <= MAX_STAMPS else None
+def reward_at(stamps, tiers=None):
+    if not 1 <= stamps <= MAX_STAMPS:
+        return None
+    return Reward(**tiers[stamps - 1]) if tiers else REWARDS[stamps - 1]
