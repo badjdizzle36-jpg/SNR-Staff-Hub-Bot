@@ -883,3 +883,21 @@ button, .back, .diner-auth form[action="/login"] button {
 @media (max-width: 435px) {
   .raffle-reserve button { width: 100%; }
 }
+
+.raffle-quad-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
+  background: #141923;
+}
+.raffle-quad-ticket > .raffle-prize-art,
+.raffle-quad-ticket > .raffle-ticket { grid-area: 1 / 1; }
+.raffle-quad-ticket > .raffle-prize-art { border: 0; }
+.raffle-quad-ticket > .raffle-ticket {
+  align-self: end;
+  color: #fff2dc;
+  border-top: 1px solid #df9e8099;
+  background: linear-gradient(180deg, #241821c9, #120f18f7);
+  text-shadow: 0 1px 3px #050406;
+}
+.raffle-quad-ticket .raffle-ticket > div + div { border-color: #e2b99c85; }
