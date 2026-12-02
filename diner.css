@@ -918,3 +918,14 @@ button, .back, .diner-auth form[action="/login"] button {
     background: linear-gradient(180deg, #2b1b28ed 1%, #231722b3 33%, #20172022 62%, transparent);
   }
 }
+
+.crew-panel { margin-top: .8rem; border: 1px solid #607f8b; border-radius: .65rem; background: #172d38; }
+.crew-panel summary { cursor: pointer; padding: .65rem .8rem; color: #ffdfae; font-weight: 800; }
+.crew-body { padding: 0 .8rem .75rem; }
+.crew-body p { margin: .4rem 0; }
+.crew-modes, #crew-copy-status { color: #c9dce8; font-size: .85rem; }
+.crew-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; margin: .65rem 0 .25rem; }
+.crew-code label { grid-column: 1 / -1; }
+.crew-code input { font-family: ui-monospace, monospace; letter-spacing: .12em; }
+.crew-invites { padding: 0; margin: .5rem 0 0; list-style: none; }
+.crew-invites li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .6rem; padding: .35rem 0; border-top: 1px solid #56727e; overflow-wrap: anywhere; }

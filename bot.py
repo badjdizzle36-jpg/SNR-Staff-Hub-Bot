@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import diner_pass
+from crew import MODES as CREW_MODES
 from daily_bonus import DAYS as BONUS_DAYS, requirement as bonus_requirement, reward_label as bonus_label
 from group_orders import packing_list
 
@@ -1303,6 +1304,65 @@ class DiscordAnnouncementModal(discord.ui.Modal, title="Post Permanent Diner Ann
                 content=f"❌ The announcement could not be posted: {exc}", embed=None, view=None)
 
 
+def crew_admin_embed():
+    settings = orders.crew.settings()
+    stats = orders.crew.counts()
+    embed = branded_embed(title="Casey’s Crew", colour=discord.Colour.gold())
+    embed.description = ("**Active**" if settings["active"] else "**Paused** · Existing credits can still be used.")
+    embed.add_field(name="Diner credit per person", value=money(settings["reward"]))
+    embed.add_field(name="Minimum paid food total", value=money(settings["minimum"]))
+    embed.add_field(name="Eligible orders", value=", ".join(CREW_MODES[key] for key in settings["modes"].split(",")),
+                    inline=False)
+    embed.add_field(name="Referral results", value=(
+        f'{stats["joined"]} joined · {stats["paid"]} made a first purchase · {stats["credited"]} earned credit'
+    ), inline=False)
+    return embed
+
+
+class CrewSettingsModal(discord.ui.Modal, title="Edit Casey’s Crew"):
+    def __init__(self):
+        super().__init__()
+        settings = orders.crew.settings()
+        self.reward = discord.ui.TextInput(label="Credit for each person (£)", default=str(settings["reward"]), max_length=6)
+        self.minimum = discord.ui.TextInput(label="Minimum paid food total (£)", default=str(settings["minimum"]), max_length=6)
+        self.modes = discord.ui.TextInput(label="Eligible modes (pickup, delivery, group)", default=settings["modes"], max_length=35)
+        for field in (self.reward, self.minimum, self.modes):
+            self.add_item(field)
+
+    async def on_submit(self, interaction):
+        if not await require_owner(interaction):
+            return
+        try:
+            orders.crew.configure(self.reward.value, self.minimum.value, self.modes.value,
+                                  str(interaction.user.id), str(interaction.user))
+        except ValueError as error:
+            await send_ephemeral(interaction, str(error))
+            return
+        await send_ephemeral(interaction, "Crew settings saved.", embed=crew_admin_embed(), view=CrewAdminView())
+
+
+class CrewAdminView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=180)
+        active = bool(orders.crew.settings()["active"])
+        toggle = discord.ui.Button(label="Pause Casey’s Crew" if active else "Resume Casey’s Crew",
+                                   style=discord.ButtonStyle.danger if active else discord.ButtonStyle.success)
+
+        async def change_activity(interaction):
+            if not await require_owner(interaction):
+                return
+            orders.crew.set_active(not active, str(interaction.user.id), str(interaction.user))
+            await interaction.response.edit_message(embed=crew_admin_embed(), view=CrewAdminView())
+
+        toggle.callback = change_activity
+        self.add_item(toggle)
+
+    @discord.ui.button(label="Edit Credit & Eligibility", style=discord.ButtonStyle.primary)
+    async def edit(self, interaction, button):
+        if await require_owner(interaction):
+            await interaction.response.send_modal(CrewSettingsModal())
+
+
 class OwnerAdminView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=180)
@@ -1475,6 +1535,11 @@ class OwnerAdminView(discord.ui.View):
     async def daily_bonus_admin(self, interaction, button):
         if await require_owner(interaction):
             await send_ephemeral(interaction, embed=daily_bonus_schedule_embed(), view=DailyBonusView(True))
+
+    @discord.ui.button(label="Manage Casey’s Crew", style=discord.ButtonStyle.primary, row=4)
+    async def crew_admin(self, interaction, button):
+        if await require_owner(interaction):
+            await send_ephemeral(interaction, embed=crew_admin_embed(), view=CrewAdminView())
 
     @discord.ui.button(label="Post Announcement", emoji="📣", style=discord.ButtonStyle.success, row=4)
     async def post_announcement(self, interaction, button):

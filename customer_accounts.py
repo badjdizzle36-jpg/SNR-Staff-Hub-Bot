@@ -4,6 +4,7 @@ import hmac
 import secrets
 import time
 
+from crew import CrewStore
 from snr_core import normalize_name, utc_now
 
 MIN_PASSWORD_LENGTH = 6
@@ -21,6 +22,7 @@ SECURITY_QUESTIONS = {
 class Accounts:
     def __init__(self, db):
         self.db = db
+        self.crew = CrewStore(db)
         with db.connect() as conn:
             conn.executescript('''
                 CREATE TABLE IF NOT EXISTS customer_accounts (
@@ -266,7 +268,7 @@ class Accounts:
             raise ValueError('Your memorable answer must be between 3 and 80 characters.')
         return clean
 
-    def request_access(self, name, password, security_question=None, security_answer=None):
+    def request_access(self, name, password, security_question=None, security_answer=None, crew_code=""):
         """Create and activate a customer account immediately, then queue a staff notice."""
         if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
             raise ValueError('Choose a password between 6 and 128 characters.')
@@ -283,6 +285,7 @@ class Accounts:
             account = conn.execute('SELECT password_hash FROM customer_accounts WHERE customer_key=?', (key,)).fetchone()
             if account and account['password_hash']:
                 raise ValueError('This name already has an account. Use Forgot Password and your memorable answer.')
+            self.crew.join(conn, key, crew_code)
             request_type = 'create'
             salt = secrets.token_hex(16)
             digest = self.password_hash(password, salt)

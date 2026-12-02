@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import diner_pass
 from daily_bonus import DailyBonus
+from crew import CrewStore
 
 from snr_core import DEALS, normalize_name, utc_now
 
@@ -157,6 +158,7 @@ class DeliveryStore:
             conn.execute("""INSERT OR IGNORE INTO web_customer_announcement
                 (id,message,style,active,updated_at) VALUES(1,'','info',0,?)""", (utc_now(),))
         self.daily_bonus = DailyBonus(db)
+        self.crew = CrewStore(db)
 
     @staticmethod
     def audit(conn, action, details, staff_id=None, staff_name=None):
@@ -1259,6 +1261,7 @@ class DeliveryStore:
                 WHERE voucher_code=? AND status='reserved'""",
                 (now, str(staff_id), staff_name, order["voucher_code"]))
         self.daily_bonus.issue_credit(conn, order, now)
+        self.crew.complete(conn, order, self.items(order))
         self.audit(conn, "web_delivery_paid", f"order={order_id};transactions={transaction_ids}",
                    str(staff_id), staff_name)
         return dict(conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (order_id,)).fetchone())

@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import diner_pass
+from crew import MODES as CREW_MODES
 from daily_bonus import DAYS as BONUS_DAYS, requirement as bonus_requirement, reward_label as bonus_label
 from kitchen_rush import KitchenRush, DURATION, FOOD, TARGET
 from group_orders import GroupOrders, packing_list
@@ -54,7 +55,7 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=20"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=21"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -82,18 +83,22 @@ def birthday_options() -> tuple[str, str]:
     return months, days
 
 
-def login_page(message: str = "", selected: str = "", registering: bool = False) -> str:
+def login_page(message: str = "", selected: str = "", registering: bool = False, *, crew_enabled=True, crew_code="") -> str:
     notice = f'<div class="notice" role="alert">{html.escape(message)}</div>' if message else ""
     questions = question_options()
     username = html.escape(selected, quote=True)
     if registering:
+        crew_field = (f'<label for="crew-signup">Crew Code (optional)</label><input id="crew-signup" '
+                      f'name="crew_code" maxlength="8" autocapitalize="characters" autocomplete="off" '
+                      f'value="{html.escape(crew_code, quote=True)}" placeholder="Code from a friend">'
+                      if crew_enabled else "")
         fields = f'''<form method="post" action="/request-access">
           <label for="username">Username</label><input id="username" name="name" minlength="2" maxlength="60" value="{username}" autocomplete="username" placeholder="Exact character name" required>
           <label for="password">Password</label><input id="password" type="password" name="password" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" placeholder="At least {MIN_PASSWORD_LENGTH} characters" required>
           <label for="confirm">Confirm password</label><input id="confirm" type="password" name="confirm" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" required>
           <label for="question">Memorable question</label><select id="question" name="security_question" required><option value="" disabled selected>Choose a question</option>{questions}</select>
           <label for="answer">Memorable answer</label><input id="answer" type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" required>
-          <button type="submit">Register</button></form>'''
+          {crew_field}<button type="submit">Register</button></form>'''
     else:
         fields = f'''<form method="post" action="/login">
           <label for="username">Username</label><input id="username" name="name" maxlength="60" value="{username}" autocomplete="username" placeholder="Enter username" required>
@@ -785,6 +790,35 @@ def arcade_panel():
     </section>'''
 
 
+def crew_panel(store, customer):
+    settings, code, invites, mine = store.profile(customer)
+    if not settings["active"] and not invites and not mine:
+        return ""
+    def status(row):
+        if row["outcome"] == "credited":
+            return "Credit issued"
+        if row["outcome"] == "ineligible" or row["has_paid"]:
+            return "First purchase did not qualify"
+        return "Joined · Awaiting first paid order"
+    if settings["active"]:
+        modes = ", ".join(CREW_MODES[mode] for mode in settings["modes"].split(","))
+        intro = f'''<p>Give a friend your code to enter at registration. If their first paid order includes at least
+          £{settings["minimum"]:,} in food after discounts, you each get £{settings["reward"]:,} in diner credit.</p>
+          <p class="crew-modes">Eligible orders · {html.escape(modes)}. For group orders, only your friend’s paid share counts.</p>
+          <div class="crew-code"><label for="crew-code">Your Crew Code</label>
+            <input id="crew-code" value="{html.escape(code, quote=True)}" readonly>
+            <button type="button" id="crew-copy" class="secondary">Copy code</button></div>
+          <span id="crew-copy-status" role="status"></span>'''
+    else:
+        intro = '<p>New Crew rewards are paused. You can still use any credit already issued.</p>'
+    mine_line = f'<p><strong>Your invite</strong> · {status(mine)}</p>' if mine else ""
+    roster = ("<ul class='crew-invites'>" + "".join(
+        f'<li><strong>{html.escape(row["display_name"])}</strong><span>{status(row)}</span></li>' for row in invites
+    ) + "</ul>") if invites else ""
+    return f'''<details class="crew-panel"><summary>Casey’s Crew</summary>
+        <div class="crew-body">{intro}{mine_line}{roster}</div></details>'''
+
+
 def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shifts: StaffShifts,
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
@@ -934,6 +968,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
           <h2 id="rewards-title">Your rewards</h2>
           {loyalty}
           {pass_panel(pass_state)}
+          {crew_panel(orders.crew, customer["customer_key"])}
         </section>
       </div>
       <div class="app-view" data-app-view="arcade" id="panel-arcade" role="tabpanel" aria-labelledby="tab-arcade">{arcade_panel()}</div>
@@ -1416,6 +1451,18 @@ if (passPanel) setInterval(async () => {
     } catch (error) {}
 }, 5000);
 document.getElementById("rating-later")?.addEventListener("click",()=>document.getElementById("rating-popup")?.remove());
+document.getElementById("crew-copy")?.addEventListener("click", async () => {
+    const code = document.getElementById("crew-code");
+    const status = document.getElementById("crew-copy-status");
+    try {
+        await navigator.clipboard.writeText(code.value);
+        status.textContent = "Code copied.";
+    } catch {
+        code.focus();
+        code.select();
+        status.textContent = "Code selected. Use Copy on your device.";
+    }
+});
 const homeBonus = document.getElementById("home-bonus");
 const orderBonus = document.getElementById("order-bonus");
 let homeBonusRevision;
@@ -1653,7 +1700,12 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 self.end_headers()
                 self.wfile.write(data)
             elif path in ("/", "/login"):
-                self.redirect("/account") if self.owner() else self.send_html(200, login_page(registering=parse_qs(parsed.query).get("tab") == ["register"]))
+                if self.owner():
+                    self.redirect("/account")
+                else:
+                    registering = parse_qs(parsed.query).get("tab") == ["register"]
+                    self.send_html(200, login_page(registering=registering,
+                                                   crew_enabled=not registering or bool(accounts.crew.settings()["active"])))
             else:
                 self.send_html(404, login_page("Page not found."))
 
@@ -1678,7 +1730,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                         raise ValueError("The two passwords do not match.")
                     result = accounts.request_access(
                         data.get("name", ""), data.get("password", ""),
-                        data.get("security_question", ""), data.get("security_answer", ""),
+                        data.get("security_question", ""), data.get("security_answer", ""), data.get("crew_code", ""),
                     )
                     self.send_html(200, page("Account created", f'''<section class="card"><div class="label">Account created</div><h1>You’re ready to go!</h1><p>The Casey’s Diner account for <strong>{html.escape(result["customer_name"])}</strong> is active now.</p><div class="notice">You can log in immediately using the password you just chose. diner staff have been notified, but no approval is required.</div><a class="back" href="/">Log in to my account</a></section>'''))
                 elif path == "/reset-password":
@@ -1827,7 +1879,8 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 if self.owner():
                     self.send_html(400, page("Could not complete request", f'<section class="card"><h1>Could not complete that request</h1><div class="notice">{html.escape(str(exc))}</div><a class="back" href="/account">Back to my account</a></section>'))
                 else:
-                    self.send_html(400, login_page(str(exc), data.get("name", ""), registering=path == "/request-access"))
+                    self.send_html(400, login_page(str(exc), data.get("name", ""), registering=path == "/request-access",
+                                                 crew_enabled=bool(accounts.crew.settings()["active"]), crew_code=data.get("crew_code", "")))
 
         def log_message(self, format: str, *args: object) -> None:
             return
