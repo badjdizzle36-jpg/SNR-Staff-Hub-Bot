@@ -49,6 +49,27 @@ def order_progress(status: str, fulfillment: str) -> tuple[list[str], int]:
 DINER_BRAND = """<div class="diner-brand" aria-label="Casey’s Diner"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"><p>GOOD FOOD · GREAT TIMES</p></div>"""
 
 
+CHRISTMAS_MASTHEAD = """<div class="christmas-masthead">
+  <div class="christmas-seal" aria-hidden="true"><i></i></div>
+  <div class="christmas-brand"><span>Merry Christmas from</span><strong>Casey’s Diner</strong></div>
+  <span class="christmas-canes" aria-hidden="true"><i></i><i></i></span>
+</div>"""
+CHRISTMAS_BANNERS = {
+    "home": "Christmas at the Diner",
+    "order": "Christmas Orders",
+    "rewards": "Christmas Rewards",
+    "raffle": "Christmas Raffle",
+    "arcade": "Christmas Arcade",
+    "visits": "Christmas Membership",
+}
+
+
+def christmas_tab_banner(tab, enabled):
+    if not enabled:
+        return ""
+    return f'<h2 class="christmas-tab-banner"><span aria-hidden="true" class="christmas-star">✦</span>{CHRISTMAS_BANNERS[tab]}</h2>'
+
+
 def page(title: str, content: str) -> str:
     customer_page = 'id="customer-app"' in content
     auth_page = 'class="card diner-auth"' in content
@@ -57,9 +78,8 @@ def page(title: str, content: str) -> str:
     december = datetime.now(LONDON).month == 12
     if december:
         body_class += " diner-christmas"
-    masthead = ('<div class="christmas-masthead"><span>Christmas at</span><strong>Casey’s Diner</strong></div>'
-                if december else "")
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=25"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
+    masthead = CHRISTMAS_MASTHEAD if december else ""
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=26"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -937,6 +957,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
                                     service["mode"] != "closed" and not fee and orders.configured(), active_order, delivery_open)
     group_html = render_groups(groups, customer["customer_key"], group_token, delivery_open,
                                membership["delivery_fee"], offer)
+    christmas = datetime.now(LONDON).month == 12
     account_tabs = (
         ("home", "⌂", "Home"),
         ("order", "☰", "Order"),
@@ -955,7 +976,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <header class="quick-app-head"><div class="quick-brand"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"></div><span class="quick-service {service_class}">● {service_text}</span></header>
       <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Diner Account</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
-      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{recovery}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>{quick_order}
+      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{christmas_tab_banner("home", christmas)}{recovery}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>{quick_order}
         <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
           <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
@@ -969,22 +990,22 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <div class="quick-actions"><button type="button" class="quick-action" data-tab-target="order" data-order-history>My orders</button><button type="button" class="quick-action" data-tab-target="visits">My visits</button></div>
         {help_centre}
       </div>
-      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order"><details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
+      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order">{christmas_tab_banner("order", christmas)}<details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
         <summary>Order With Friends</summary>
         <p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p>
         <p>Invite Casey’s accounts and place one order for the table.</p>
         <div id="friends-content">{group_html}</div>
       </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows, offer)}</div>
-      <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{raffle_section(customer, raffles, raffle_token)}</div>
-      <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">
+      <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{christmas_tab_banner("raffle", christmas)}{raffle_section(customer, raffles, raffle_token)}</div>
+      <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">{christmas_tab_banner("rewards", christmas)}
         <section class="rewards-hub" aria-labelledby="rewards-title">
           <h2 id="rewards-title">Your rewards</h2>
           {pass_panel(pass_state, points, service_token)}
           {crew_panel(orders.crew, customer["customer_key"])}
         </section>
       </div>
-      <div class="app-view" data-app-view="arcade" id="panel-arcade" role="tabpanel" aria-labelledby="tab-arcade">{arcade_panel()}</div>
-      <div class="app-view" data-app-view="visits" id="panel-visits" role="tabpanel" aria-labelledby="tab-visits">
+      <div class="app-view" data-app-view="arcade" id="panel-arcade" role="tabpanel" aria-labelledby="tab-arcade">{christmas_tab_banner("arcade", christmas)}{arcade_panel()}</div>
+      <div class="app-view" data-app-view="visits" id="panel-visits" role="tabpanel" aria-labelledby="tab-visits">{christmas_tab_banner("visits", christmas)}
         {membership_overview(customer, points)}
         {membership_gallery(membership["name"])}
         <section class="member-extras" aria-labelledby="account-details-heading">

@@ -964,80 +964,176 @@ button, .back, .diner-auth form[action="/login"] button {
   display: none;
 }
 
-/* December shopfront */
+/* Christmas shopfront */
 .diner-christmas {
-  --cream: #101916;
-  --paper: #17211f;
-  --ink: #fff4e6;
-  --muted: #cfd3cd;
-  --line: #57685f;
-  --red: #b54853;
-  --red-ink: #ff9ca1;
-  --teal-ink: #9be5d3;
+  --cream: #1b1c18;
+  --paper: #18352c;
+  --ink: #fff4dc;
+  --muted: #e2dbc8;
+  --line: #a58f5d;
+  --red: #d55c61;
+  --red-ink: #ffc0af;
+  --teal-ink: #b2f1d1;
+  --festive-gold: #f4ce79;
+  --festive-cream: #fff0cd;
+  --festive-stripe: repeating-linear-gradient(132deg, #83162e 0 8px, #c44355 8px 10px, #fff0cd 10px 20px);
+  --festive-tinsel:
+    repeating-linear-gradient(62deg, transparent 0 3px, #ffe5a4 3px 4px, transparent 4px 6px),
+    repeating-linear-gradient(118deg, #79372d 0 3px, #c0883e 3px 5px, #f4bd61 5px 6px, #754433 6px 8px);
   background:
-    radial-gradient(ellipse at 95% 0%, #244537 0, transparent 49%),
-    radial-gradient(ellipse at 0% 8%, #542633 0, transparent 46%),
-    #0d1716;
+    radial-gradient(ellipse at 5% 2%, #8f253b 0, transparent 47%),
+    radial-gradient(ellipse at 99% 23%, #126148 0, transparent 63%),
+    #191c1a;
 }
 .diner-christmas::before {
-  height: 11px;
-  background: repeating-linear-gradient(132deg, #762934 0 12px, #d6ba88 12px 13px, #f0dfbd 13px 23px, #d6ba88 23px 24px);
-  border-bottom: 1px solid #e4c790;
-  box-shadow: 0 2px 18px #a9515070;
+  height: 12px;
+  background: var(--festive-stripe);
+  border-bottom: 1px solid #fbca7a;
+  box-shadow: 0 2px 14px #ff94566b;
 }
+.diner-christmas .wrap { margin-top: clamp(.8rem, 3vw, 1.4rem); }
+
 .christmas-masthead {
+  position: relative;
   display: grid;
-  place-content: center;
-  gap: .15rem;
-  min-height: clamp(7rem, 25vw, 11.5rem);
-  margin-bottom: 1rem;
-  padding: .5rem;
+  grid-template-columns: clamp(2.8rem, 10vw, 5.9rem) minmax(0, 1fr) clamp(2rem, 8.5vw, 4.8rem);
+  align-items: center;
+  gap: clamp(.25rem, 2vw, 1rem);
+  padding: clamp(1rem, 4vw, 1.8rem) clamp(.65rem, 4vw, 2rem);
+  margin-bottom: .9rem;
   overflow: hidden;
-  border: 1px solid #bfa578;
-  border-radius: .9rem;
-  color: #fff0d0;
-  text-align: center;
-  text-shadow: 0 1px 8px #0b1411, 0 2px 16px #0b1411;
+  border: 2px solid #efbd6e;
+  border-radius: 1rem;
   background:
-    linear-gradient(90deg, transparent 15%, #111c18c9 39%, #111c18c9 61%, transparent 86%),
-    url("/christmas-at-caseys.webp") center var(--christmas-art-position, 23%) / 100% auto no-repeat,
-    #142722;
-  box-shadow: 0 4px 16px #060e0a70, inset 0 0 16px #e3b76c2f;
+    radial-gradient(ellipse at 50% 100%, #c64b4d, transparent 70%),
+    repeating-linear-gradient(112deg, #ffffff09 0 1px, transparent 1px 9px),
+    #6b182d;
+  box-shadow: inset 0 0 0 4px #6b182d, inset 0 0 0 5px #e4af66, 0 .3rem #462630, 0 .55rem 1.7rem #2918199e;
+  color: var(--festive-cream);
+  text-align: center;
 }
-.christmas-masthead span {
-  font-size: clamp(.65rem, 2.7vw, .85rem);
+.christmas-brand { min-width: 0; }
+.christmas-brand span {
+  display: block;
+  color: #ffe3a7;
+  font-size: clamp(.59rem, 2.65vw, .78rem);
   font-weight: 800;
-  letter-spacing: .14em;
   text-transform: uppercase;
+  letter-spacing: .15em;
 }
-.christmas-masthead strong {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(1.3rem, 5.1vw, 2.9rem);
-  line-height: 1.05;
+.christmas-brand strong {
+  display: block;
+  margin-top: .16rem;
+  font: 700 clamp(1.45rem, 6.8vw, 3.35rem)/1.02 Georgia, serif;
+  letter-spacing: -.055em;
+  text-shadow: 2px 3px #521526;
 }
+.christmas-seal {
+  position: relative; display: grid; place-items: center;
+  width: 100%; aspect-ratio: 1; border-radius: 50%;
+  border: 2px solid #f4ce79;
+  background: radial-gradient(circle at 40% 30%, #357867, #163d35 67%);
+  box-shadow: inset 0 0 0 3px #1e473c, inset 0 0 0 4px #c39950, 0 2px 7px #492031;
+}
+.christmas-seal i {
+  position: relative; display: block;
+  width: 54%; height: 42%; margin-top: 14%; border-radius: 45% 45% 52% 52%;
+  background:
+    radial-gradient(circle at 34% 34%, #38242b 0 5%, transparent 6%),
+    radial-gradient(circle at 66% 34%, #38242b 0 5%, transparent 6%),
+    linear-gradient(#f2c29c 0 50%, #fff0d7 51%);
+}
+.christmas-seal i::before {
+  content: ""; position: absolute; left: -9%; top: -60%; width: 118%; height: 70%;
+  background: linear-gradient(130deg,#d65356,#9e2038);
+  border-radius: 70% 72% 12% 12%;
+  border-bottom: .23rem solid #fff1d2;
+  transform: rotate(-9deg);
+}
+.christmas-seal i::after {
+  content: ""; position: absolute; top: -54%; right: -10%; width: 28%; aspect-ratio: 1;
+  border-radius: 50%; background: #fff1d2;
+}
+.christmas-canes { display: flex; justify-content: center; align-items: center; height: 100%; }
+.christmas-canes i {
+  display: block; width: clamp(1.25rem, 4vw, 2.1rem); height: clamp(2.25rem, 6vw, 3.8rem);
+  background: var(--festive-stripe);
+  mask:
+    radial-gradient(ellipse 50% 100% at 50% 100%, transparent 45%, #000 48% 98%, transparent 100%)
+      top center / 100% 30% no-repeat,
+    linear-gradient(#000, #000) right bottom / 26% 71% no-repeat;
+  transform: rotate(22deg);
+}
+.christmas-canes i + i { margin-left: -.35rem; transform: rotate(-23deg); }
+
+.christmas-tab-banner {
+  --banner-ink: #fff1d3;
+  position: relative; overflow: hidden;
+  margin: 0 0 .8rem;
+  padding: .7rem 1rem .68rem;
+  border: 1px solid #dcae63; border-radius: .55rem;
+  background: linear-gradient(115deg, #115646, #247d63);
+  color: var(--banner-ink);
+  font: 700 clamp(1.18rem, 4.9vw, 1.8rem)/1.2 Georgia, serif;
+  box-shadow: 0 .22rem #18291d;
+}
+.christmas-tab-banner::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 5px;
+  background: var(--festive-tinsel);
+}
+.christmas-star { color: #ffd076; margin-right: .55rem; }
+#panel-home .christmas-tab-banner { background: linear-gradient(115deg, #8f2540, #b73c51); }
+#panel-order .christmas-tab-banner { background: linear-gradient(115deg, #125643, #287f5f); }
+#panel-rewards .christmas-tab-banner { --banner-ink: #48251b; background: linear-gradient(115deg, #e4ab59, #ffdf9e, #f1c274); }
+#panel-rewards .christmas-star { color: #744427; }
+#panel-raffle .christmas-tab-banner { background: linear-gradient(115deg, #762139, #ba3854); }
+#panel-arcade .christmas-tab-banner { background: linear-gradient(115deg, #224b68, #426580); }
+#panel-visits .christmas-tab-banner { background: linear-gradient(115deg, #285249, #496b4a); }
+
 .diner-christmas .card {
-  border-color: #a9575b;
-  box-shadow: 0 0 0 2px #cead7642, 0 7px 0 #36624e, 0 14px 30px #070d0ab3;
+  border-color: #d49a5f;
+  box-shadow: 0 0 0 2px #732e3d, 0 6px 0 #622737, 0 12px 30px #181b18ad;
 }
-.diner-christmas .quick-app-head, .diner-christmas .app-tabs { border-color: #a1885f; }
 .diner-christmas .quick-app-head {
-  background: linear-gradient(105deg,#2f242a,#192e27 68%);
   border-radius: 1.3rem 1.3rem 0 0;
+  background:
+    var(--festive-tinsel) left bottom / 100% 5px no-repeat,
+    linear-gradient(105deg, #862c45, #472739 60%, #244936);
+  border-bottom-color: #c28b52;
 }
-.diner-christmas .app-tabs { background: #16221f; }
+.diner-christmas .quick-welcome { color: #fff1d3; }
+.diner-christmas .app-tabs { background: #692c3b; border-top-color: #e9b467; }
 .diner-christmas .app-tab[aria-selected="true"], .diner-christmas .diner-auth-tabs a[aria-current="page"] {
-  color: #fff4e6;
-  background: #8b3542;
-  border-color: #cc9d73;
+  background: #f7d99e; color: #492331; border-color: #ffd996;
 }
-.diner-christmas :is(.app-page, .section-drawer, .action-centre, .compact-info, .voucher) { background: #1e2c28; }
-.diner-christmas :is(.app-page-title, .rewards-hub > h2, .rush-leader-heading h3) { color: #f2d2a0; }
-.diner-christmas .rewards-hub { background: #192923; border-color: #6e8066; }
-.diner-christmas .notice:not([role="alert"]), .diner-christmas .subtotal { background: #213b32; }
-.diner-christmas .menu-art { border-color: #bb9a63; box-shadow: 0 0 14px #dcb4744d; }
-.diner-christmas .menu-deal { border-left-color: #9ab292; }
-.diner-christmas .rush-marquee { border-color: #ba9866; }
-.diner-christmas :focus-visible { outline-color: #ffce84; }
-@media (max-width: 580px) {
-  .christmas-masthead { --christmas-art-position: 31%; }
+.diner-christmas :is(.diner-auth-tabs a:not([aria-current]), .secondary, .membership-link, .quick-action, .card-reward) {
+  border-color: #c78c63; background: #4c3040; color: #ffecd0;
 }
+.diner-christmas :is(.diner-auth form[action="/login"] button, button[type="submit"]:not(.secondary), .back) {
+  background: linear-gradient(#ffd994, #edb76c);
+  color: #382319;
+}
+.diner-christmas :is(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+  background: #152823; border-color: #a3b68b; color: #fff3dc;
+}
+.diner-christmas :focus-visible { outline-color: #ffdc8f; }
+.diner-christmas :is(.home-order, .diner-bonus, .rewards-hub, .pass-panel, .crew-panel,
+                     .raffle-board, .rush-panel, .member-overview, .member-extras) {
+  border-color: #c29965;
+}
+.diner-christmas #panel-home .home-order { background: linear-gradient(125deg, #6e283c, #392b38 70%); }
+.diner-christmas #panel-home .diner-bonus { background: linear-gradient(125deg, #514324, #293d2e 70%); }
+.diner-christmas :is(#panel-order .app-page, .diner-menu .menu-deal, .bay-picker) { background: #225241; }
+.diner-christmas .deal-box { background: linear-gradient(110deg, #153e31, #344332); border-color: #a28c65; }
+.diner-christmas .delivery-form { background: #1d4437; }
+.diner-christmas .rewards-hub { background: #44372a; }
+.diner-christmas .pass-panel { background: linear-gradient(160deg, #673a38, #27392d); }
+.diner-christmas .crew-panel { background: #24503e; }
+.diner-christmas .raffle-board { background: #532737; }
+.diner-christmas .raffle-feature { border-color: #d6a16c; }
+.diner-christmas .rush-panel { background: #273d4f; }
+.diner-christmas .rush-marquee { background: linear-gradient(115deg, #21634f, #6f2941); border-color: #e1ae6b; }
+.diner-christmas :is(.member-extra, .member-extras) { background: #2c4c3d; }
+.diner-christmas .menu-art { border-color: #e4ac65; box-shadow: 0 0 18px #db9c5b55; }
+.diner-christmas :is(.app-page-title, .rewards-hub > h2, .rush-leader-heading h3) { color: #ffe0ad; }
+.diner-christmas :is(.staff-off-duty, .debt-warning) { border-color: #e7a476; }
