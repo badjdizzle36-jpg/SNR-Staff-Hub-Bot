@@ -54,7 +54,12 @@ def page(title: str, content: str) -> str:
     auth_page = 'class="card diner-auth"' in content
     body_class = "customer-shell" if customer_page else "diner-auth-shell" if auth_page else "diner-shell"
     brand_markup = "" if customer_page or auth_page else DINER_BRAND
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="#121621"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=24"></head><body class="{body_class}"><main class="wrap">{brand_markup}{content}</main></body></html>'''
+    december = datetime.now(LONDON).month == 12
+    if december:
+        body_class += " diner-christmas"
+    masthead = ('<div class="christmas-masthead"><span>Christmas at</span><strong>Casey’s Diner</strong></div>'
+                if december else "")
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=25"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -1719,8 +1724,8 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     self.send_html(200, staff_reset_page(name, code))
             elif path == "/menu":
                 self.send_html(200, menu_page())
-            elif path == "/raffle-yagiza.webp":
-                data = Path(__file__).with_name("raffle-yagiza.webp").read_bytes()
+            elif path in ("/raffle-yagiza.webp", "/christmas-at-caseys.webp"):
+                data = Path(__file__).with_name(path[1:]).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/webp")
                 self.send_header("Cache-Control", "public, max-age=86400")

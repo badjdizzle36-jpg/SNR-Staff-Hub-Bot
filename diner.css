@@ -963,3 +963,81 @@ button, .back, .diner-auth form[action="/login"] button {
 #customer-app[data-no-staff] :is(.staff-online, .delivery-form, .friends-checkout, .reorder-button, .diner-bonus button, [data-pass-use]) {
   display: none;
 }
+
+/* December shopfront */
+.diner-christmas {
+  --cream: #101916;
+  --paper: #17211f;
+  --ink: #fff4e6;
+  --muted: #cfd3cd;
+  --line: #57685f;
+  --red: #b54853;
+  --red-ink: #ff9ca1;
+  --teal-ink: #9be5d3;
+  background:
+    radial-gradient(ellipse at 95% 0%, #244537 0, transparent 49%),
+    radial-gradient(ellipse at 0% 8%, #542633 0, transparent 46%),
+    #0d1716;
+}
+.diner-christmas::before {
+  height: 11px;
+  background: repeating-linear-gradient(132deg, #762934 0 12px, #d6ba88 12px 13px, #f0dfbd 13px 23px, #d6ba88 23px 24px);
+  border-bottom: 1px solid #e4c790;
+  box-shadow: 0 2px 18px #a9515070;
+}
+.christmas-masthead {
+  display: grid;
+  place-content: center;
+  gap: .15rem;
+  min-height: clamp(7rem, 25vw, 11.5rem);
+  margin-bottom: 1rem;
+  padding: .5rem;
+  overflow: hidden;
+  border: 1px solid #bfa578;
+  border-radius: .9rem;
+  color: #fff0d0;
+  text-align: center;
+  text-shadow: 0 1px 8px #0b1411, 0 2px 16px #0b1411;
+  background:
+    linear-gradient(90deg, transparent 15%, #111c18c9 39%, #111c18c9 61%, transparent 86%),
+    url("/christmas-at-caseys.webp") center var(--christmas-art-position, 23%) / 100% auto no-repeat,
+    #142722;
+  box-shadow: 0 4px 16px #060e0a70, inset 0 0 16px #e3b76c2f;
+}
+.christmas-masthead span {
+  font-size: clamp(.65rem, 2.7vw, .85rem);
+  font-weight: 800;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.christmas-masthead strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.3rem, 5.1vw, 2.9rem);
+  line-height: 1.05;
+}
+.diner-christmas .card {
+  border-color: #a9575b;
+  box-shadow: 0 0 0 2px #cead7642, 0 7px 0 #36624e, 0 14px 30px #070d0ab3;
+}
+.diner-christmas .quick-app-head, .diner-christmas .app-tabs { border-color: #a1885f; }
+.diner-christmas .quick-app-head {
+  background: linear-gradient(105deg,#2f242a,#192e27 68%);
+  border-radius: 1.3rem 1.3rem 0 0;
+}
+.diner-christmas .app-tabs { background: #16221f; }
+.diner-christmas .app-tab[aria-selected="true"], .diner-christmas .diner-auth-tabs a[aria-current="page"] {
+  color: #fff4e6;
+  background: #8b3542;
+  border-color: #cc9d73;
+}
+.diner-christmas :is(.app-page, .section-drawer, .action-centre, .compact-info, .voucher) { background: #1e2c28; }
+.diner-christmas :is(.app-page-title, .rewards-hub > h2, .rush-leader-heading h3) { color: #f2d2a0; }
+.diner-christmas .rewards-hub { background: #192923; border-color: #6e8066; }
+.diner-christmas .notice:not([role="alert"]), .diner-christmas .subtotal { background: #213b32; }
+.diner-christmas .menu-art { border-color: #bb9a63; box-shadow: 0 0 14px #dcb4744d; }
+.diner-christmas .menu-deal { border-left-color: #9ab292; }
+.diner-christmas .rush-marquee { border-color: #ba9866; }
+.diner-christmas :focus-visible { outline-color: #ffce84; }
+@media (max-width: 580px) {
+  .christmas-masthead { --christmas-art-position: 31%; }
+}
