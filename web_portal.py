@@ -50,9 +50,7 @@ DINER_BRAND = """<div class="diner-brand" aria-label="Casey’s Diner"><img src=
 
 
 CHRISTMAS_MASTHEAD = """<div class="christmas-masthead">
-  <div class="christmas-seal" aria-hidden="true"><i></i></div>
   <div class="christmas-brand"><span>Merry Christmas from</span><strong>Casey’s Diner</strong></div>
-  <span class="christmas-canes" aria-hidden="true"><i></i><i></i></span>
 </div>"""
 CHRISTMAS_BANNERS = {
     "home": "Christmas at the Diner",
@@ -67,7 +65,7 @@ CHRISTMAS_BANNERS = {
 def christmas_tab_banner(tab, enabled):
     if not enabled:
         return ""
-    return f'<h2 class="christmas-tab-banner"><span aria-hidden="true" class="christmas-star">✦</span>{CHRISTMAS_BANNERS[tab]}</h2>'
+    return f'<h2 class="christmas-tab-banner">{CHRISTMAS_BANNERS[tab]}</h2>'
 
 
 def page(title: str, content: str) -> str:
@@ -79,7 +77,7 @@ def page(title: str, content: str) -> str:
     if december:
         body_class += " diner-christmas"
     masthead = CHRISTMAS_MASTHEAD if december else ""
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=26"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=27"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -1745,7 +1743,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     self.send_html(200, staff_reset_page(name, code))
             elif path == "/menu":
                 self.send_html(200, menu_page())
-            elif path in ("/raffle-yagiza.webp", "/christmas-at-caseys.webp"):
+            elif path in ("/raffle-yagiza.webp", "/christmas-at-caseys.webp", "/christmas-garland.webp"):
                 data = Path(__file__).with_name(path[1:]).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/webp")
