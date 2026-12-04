@@ -3016,6 +3016,8 @@ def delivery_order_embed(row):
         status = 'PAYMENT CONFIRMED — SALE RECORDED' if row['status'] == 'paid' else 'CUSTOMER AT COUNTER — CONFIRM PAYMENT' if row['status'] == 'pending' else status
     if row.get("pickup_bay"):
         icon, order_type = "🚘", "VEHICLE PICKUP"
+    if row["price"] == 0 and row["status"] == "paid":
+        status = "COLLECTED — NO PAYMENT REQUIRED" if fulfillment == "pickup" else "COMPLETED — NO PAYMENT REQUIRED"
     embed = branded_embed(title=f"{icon} {order_type} ORDER #{row['id']}", colour=colours.get(row['status'], discord.Colour.orange()))
     embed.add_field(name='Customer', value=f"**{discord.utils.escape_markdown(row['customer_name'])}**", inline=True)
     embed.add_field(name='Total Owed', value=f"**{money(row['price'])}**", inline=True)
@@ -3045,10 +3047,13 @@ def delivery_order_embed(row):
     projected_sales = int(customer['lifetime_sales']) if customer else 0
     for item in items:
         deal = DEALS.get(item['key'])
-        lines.append(f"**{item['quantity']} × {discord.utils.escape_markdown(item['name'])}** — {money(item['line_total'])}")
+        included = " · 1 free with City Perks" if item.get("city_perks_free_unit") else ""
+        lines.append(f"**{item['quantity']} × {discord.utils.escape_markdown(item['name'])}** — {money(item['line_total'])}{included}")
         if deal:
-            for _ in range(int(item['quantity'])):
+            for unit in range(int(item['quantity'])):
                 projected_sales += 1
+                if unit == 0 and item.get("city_perks_free_unit"):
+                    continue
                 projected_vip = vip_level_for_sales(
                     projected_sales, customer.get('vip_override') if customer else None)
                 loyalty += deal.loyalty_points + int(projected_vip['bonus_points'])
@@ -3226,7 +3231,10 @@ class DeliveryOrderView(discord.ui.View):
                                        custom_id=f'caseys:delivery:{self.order_id}:arrived')
             target = 'arrived'
         else:
-            paid_label = 'Collected & Customer Paid' if fulfillment == 'pickup' else 'Delivered & Customer Paid'
+            if row and row["price"] == 0:
+                paid_label = "Mark Collected · £0" if fulfillment == "pickup" else "Mark Delivered · £0"
+            else:
+                paid_label = 'Collected & Customer Paid' if fulfillment == 'pickup' else 'Delivered & Customer Paid'
             action = discord.ui.Button(label=paid_label, emoji='💷', style=discord.ButtonStyle.success,
                                        custom_id=f'caseys:delivery:{self.order_id}:paid')
             target = 'paid'
@@ -3320,8 +3328,11 @@ class DeliveryOrderView(discord.ui.View):
         elif target == 'paid':
             completed_word = ('Served in store' if row.get('fulfillment_type') == 'instore' else 'Collected' if (row.get('fulfillment_type') or 'delivery') == 'pickup'
                               else 'Delivered')
-            response = (f'✅ {completed_word} and payment confirmed for {sum(item["quantity"] for item in orders.items(row))} deal(s). '
-                        'Sales, finance and loyalty points are updated.')
+            if row["price"] == 0:
+                response = f"✅ {completed_word}. No payment was required. The sale has been recorded."
+            else:
+                response = (f'✅ {completed_word} and payment confirmed for {sum(item["quantity"] for item in orders.items(row))} deal(s). '
+                            'Sales, finance and eligible loyalty points are updated.')
         elif target == 'wasted_journey':
             response = ('⚠️ Wasted Journey recorded. £500 is now owed on the customer’s webpage and name, '
                         'and new deliveries are blocked. No sale or loyalty points were added.')

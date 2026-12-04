@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo
 
 import qrcode
 
+from city_perks import FIXED, FREE_MEAL
+from city_perks_flyer import flyer
 import city_perks_portal
 import diner_pass
 from crew import MODES as CREW_MODES
@@ -84,7 +86,7 @@ def page(title: str, content: str) -> str:
     if december:
         body_class += " diner-christmas"
     masthead = CHRISTMAS_MASTHEAD if december else ""
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=29"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=30"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -444,11 +446,20 @@ def pickup_bay_status(order, token):
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                      services: CustomerServices, form_token: str, rows=None, offer=None, partner_offer=None) -> str:
     discount_value = partner_offer["code"] if partner_offer else ""
-    partner_notice = (
-        f'<p class="notice">City Perks · £{partner_offer["amount"]:,} off food orders of '
-        f'£{partner_offer["minimum"]:,} or more. Clear the code to order without this offer.</p>'
-        if partner_offer else ""
-    )
+    free_offer = partner_offer if partner_offer and partner_offer["kind"] == FREE_MEAL else None
+    partner_notice = ""
+    if free_offer:
+        partner_notice = (
+            f'<div class="notice perk-checkout" data-perk-code="{discount_value}" data-perk-cap="{free_offer["amount"]}">'
+            f'<strong>{city_perks_portal.headline(free_offer)}</strong><br>'
+            'The highest-priced eligible meal in your basket is free. Delivery and any extra meals are charged normally. '
+            'Clear the code to skip the offer.</div>'
+        )
+    elif partner_offer:
+        partner_notice = (
+            f'<p class="notice">City Perks · £{partner_offer["amount"]:,} off food orders of '
+            f'£{partner_offer["minimum"]:,} or more. Clear the code to order without this offer.</p>'
+        )
     if rows is None:
         rows = orders.summary(customer["customer_key"])
     service = orders.service_mode()
@@ -589,7 +600,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                   <input type="checkbox" id="use-diner-pass" name="use_diner_pass" value="{pass_state["stamps"]}">
                   <span><strong>Add my Diner Pass reward</strong><small>{html.escape(pass_reward.contents)}</small></span>
                 </label>'''
-            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br>Total before discounts: <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div>{partner_notice}<input name="discount_code" value="{discount_value}" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
+            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br><span id="delivery-total-label">Total before discounts:</span> <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div>{partner_notice}<input name="discount_code" value="{discount_value}" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
         else:
             order_form = f'<div class="deal-list">{choices}</div><div class="notice">Online delivery is being set up. Please contact Casey’s Diner for now.</div>'
     return f'''<section class="app-page delivery" id="delivery"><h2 class="app-page-title">🍔 Click &amp; Collect or Delivery</h2><div class="drawer-body"><p class="muted">Choose your meals and quantities, then collect from Casey’s Diner or have them delivered.</p>{order_form}<details class="compact-info" id="previous-orders"><summary>Previous orders</summary><div class="history">{recent or '<p class="muted">No orders yet.</p>'}</div></details></div></section>'''
@@ -1234,22 +1245,28 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             if path == "/perks":
                 self.send_html(200, page("City Perks", city_perks_portal.directory(store.list(public=True))))
                 return
-            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png))?", path)
+            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png|flyer[.]svg))?", path)
             offer = store.get(match[1]) if match else None
             action = match[2] if match else None
-            if not offer or (offer["state"] != "live" and not (admin and action == "qr.png")):
+            if not offer or (offer["state"] != "live" and not (admin and action in ("qr.png", "flyer.svg"))):
                 self.send_html(404, page("City Perks", '<section class="card"><h1>This offer is unavailable</h1><a class="back" href="/perks">View City Perks</a></section>'))
                 return
             code = offer["code"]
             if action == "start":
                 self.redirect("/account#order" if self.owner() else "/login",
                               f"caseys_perk={code}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax")
-            elif action == "qr.png":
-                with BytesIO() as output:
-                    qrcode.make(f"{WEBSITE_URL}/perks/{code}").save(output, format="PNG")
-                    image = output.getvalue()
+            elif action in ("qr.png", "flyer.svg"):
+                url = f"{WEBSITE_URL}/perks/{code}"
+                if action == "flyer.svg":
+                    image, content_type = flyer(offer, url), "image/svg+xml"
+                else:
+                    with BytesIO() as output:
+                        qrcode.make(url).save(output, format="PNG")
+                        image = output.getvalue()
+                    content_type = "image/png"
                 self.send_response(200)
-                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Type", content_type)
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Content-Length", str(len(image)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -1276,7 +1293,10 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             try:
                 if path in ("/perks/manage/create", "/perks/manage/edit"):
                     store.save(*(data.get(field, "") for field in ("code", "name", "category", "amount", "minimum")),
-                               create=path.endswith("/create"))
+                               create=path.endswith("/create"), kind=data.get("kind", FIXED),
+                               claim_limit=data.get("claim_limit"))
+                elif path == "/perks/manage/partner":
+                    store.save_partner_promo(*(data.get(field, "") for field in ("code", "service", "postal", "contact", "jobs")))
                 elif path == "/perks/manage/state":
                     store.set_state(data.get("code", ""), data.get("state", ""))
                 elif path == "/perks/manage/logout":
@@ -1297,8 +1317,8 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 self.show_perks(path, parsed.query)
             elif path == "/kitchen-rush":
                 self.kitchen_rush("GET")
-            elif path == "/kitchen-rush.js":
-                data = Path(__file__).with_name("kitchen-rush.js").read_bytes()
+            elif path in ("/kitchen-rush.js", "/perk-flyer.js"):
+                data = Path(__file__).with_name(path[1:]).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
@@ -1308,7 +1328,34 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             elif path == "/delivery.js":
                 data = b'''document.addEventListener("DOMContentLoaded",()=>{
 const q=[...document.querySelectorAll(".deal-qty")],o=document.getElementById("delivery-subtotal"),z=document.getElementById("delivery-total"),f=document.querySelector(".delivery-form"),mode=document.getElementById("fulfillment-type"),loc=document.getElementById("delivery-location"),feeLabel=document.getElementById("order-fee-label"),fee=parseInt(f?.dataset.deliveryFee||"0",10);
-const currentFee=()=>mode?.value!=="delivery"?0:fee;const total=()=>{let t=0;q.forEach(x=>t+=(parseInt(x.value||"0",10)||0)*parseInt(x.dataset.price,10));if(o)o.textContent="\\u00a3"+t.toLocaleString("en-GB");if(z)z.textContent="\\u00a3"+(t+currentFee()).toLocaleString("en-GB")};const syncMode=()=>{const pickup=mode?.value!=="delivery";if(loc){loc.hidden=pickup;loc.required=!pickup}if(feeLabel)feeLabel.textContent=pickup?(mode?.value==="instore"?"In-store charge: FREE":"Pickup charge: FREE"):"Membership delivery: \\u00a3"+fee.toLocaleString("en-GB");total()};q.forEach(x=>x.addEventListener("input",total));mode?.addEventListener("change",syncMode);syncMode();
+const perk = f?.querySelector(".perk-checkout");
+const code = f?.querySelector("[name=discount_code]");
+const totalLabel = document.getElementById("delivery-total-label");
+const pounds = amount => "\\u00a3" + amount.toLocaleString("en-GB");
+const currentFee = () => mode?.value === "delivery" ? fee : 0;
+const total = () => {
+  let subtotal = 0, discount = 0;
+  const applyPerk = perk && code?.value.trim().toUpperCase() === perk.dataset.perkCode && mode?.value !== "instore";
+  q.forEach(input => {
+    const quantity = Number.parseInt(input.value, 10) || 0;
+    const price = Number(input.dataset.price);
+    subtotal += quantity * price;
+    if (applyPerk && quantity > 0 && price <= Number(perk.dataset.perkCap)) discount = Math.max(discount, price);
+  });
+  if (o) o.textContent = pounds(subtotal);
+  if (z) z.textContent = pounds(subtotal + currentFee() - discount);
+  if (totalLabel) totalLabel.textContent = discount ? "Estimated total after free meal:" : "Total before discounts:";
+};
+const syncMode = () => {
+  const pickup = mode?.value !== "delivery";
+  if (loc) { loc.hidden = pickup; loc.required = !pickup; }
+  if (feeLabel) feeLabel.textContent = pickup ? (mode?.value === "instore" ? "In-store charge: FREE" : "Pickup charge: FREE") : "Membership delivery: " + pounds(fee);
+  total();
+};
+q.forEach(x => x.addEventListener("input", total));
+code?.addEventListener("input", total);
+mode?.addEventListener("change", syncMode);
+syncMode();
 const bays = f?.querySelector(".bay-picker");
 function syncBayPicker() {
     if (!bays) return;
@@ -2033,7 +2080,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                         icon_title = "Vehicle pickup order sent"
                         place = f'Collection: <strong>Bay {result["pickup_bay"]}</strong> outside Casey’s Diner. Open Track my order to check in once parked.'
 
-                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}{order_bonus_line(orders, result, orders.daily_bonus.visible())}<p>{fee_label}: <strong>{fee_text}</strong></p><p>Total to pay: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Choose Track my order for live updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
+                    self.send_html(200, page("Order received", f'''<section class="card"><div class="label">{icon_title}</div><h1>Order #{result["id"]}</h1><ul>{lines}</ul><p>Food subtotal: <strong>£{int(result["subtotal"]):,}</strong></p>{discount_line}{birthday_line}{pass_reward_line(result)}{order_bonus_line(orders, result, orders.daily_bonus.visible())}<p>{fee_label}: <strong>{fee_text}</strong></p><p>{'No payment needed' if result["price"] == 0 else 'Total to pay'}: <strong>£{int(result["price"]):,}</strong></p><p>{place}</p>{note}<div class="notice"><strong>Please allow 5–7 minutes for your order to be confirmed.</strong><br>Choose Track my order for live updates.<br><br>After staff confirm payment, eligible loyalty points are added to your account automatically.</div><div class="rush-actions"><a class="back" href="/account#order">Track my order</a><a class="back" href="/account#arcade">Play Kitchen Rush</a></div></section>'''))
                 elif path == "/review":
                     owner = self.owner()
                     if not owner:

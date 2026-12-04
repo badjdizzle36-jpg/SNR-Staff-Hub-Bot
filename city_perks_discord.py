@@ -3,6 +3,9 @@ from urllib.parse import urlencode
 
 import discord
 
+from city_perks import DEFAULT_CLAIMS, FREE_MEAL, MAX_FREE_MEAL
+from city_perks_portal import headline
+
 
 def summary(store):
     offers = store.list()
@@ -12,10 +15,13 @@ def summary(store):
         return embed
     embed.description = "Share the partner link or QR from the website dashboard. Visits are page opens."
     for offer in offers[:12]:
+        stats = (f'{offer["free_completed"]:,} completed · {offer["claimed"]:,}/{offer["claim_limit"]:,} used or reserved'
+                 if offer["kind"] == FREE_MEAL else f'{offer["first_orders"]:,} first paid')
         embed.add_field(name=f'{offer["code"]} · {offer["state"].title()}',
-                        value=f'{offer["name"]} · £{offer["amount"]:,} off £{offer["minimum"]:,}+\n'
-                              f'{offer["visits"]:,} visits · {offer["first_orders"]:,} first paid · '
-                              f'{offer["repeat_customers"]:,} returned online', inline=False)
+                        value=f'{discord.utils.escape_markdown(offer["name"])} · {headline(offer)}\n'
+                              f'{offer["visits"]:,} visits · {stats} · '
+                              f'{offer["repeat_customers"]:,} paid returns · {offer["partner_jobs"]:,} partner jobs',
+                        inline=False)
     if len(offers) > 12:
         embed.set_footer(text="All campaigns and their QR downloads are on the website dashboard.")
     return embed
@@ -48,6 +54,55 @@ class CampaignEdit(discord.ui.Modal):
         )
 
 
+class FreeMealEdit(discord.ui.Modal):
+    code = discord.ui.TextInput(label="Campaign code", placeholder="CP-MECHANIC", max_length=20)
+    business = discord.ui.TextInput(label="Partner business name", max_length=60)
+    category = discord.ui.TextInput(label="Category", default="Mechanic", max_length=25)
+    amount = discord.ui.TextInput(label="Maximum meal value (£)", default=str(MAX_FREE_MEAL), max_length=4)
+    claims = discord.ui.TextInput(label="Claim limit", default=str(DEFAULT_CLAIMS), max_length=4)
+
+    def __init__(self, panel, create):
+        super().__init__(title="Create free-meal draft" if create else "Edit free-meal offer")
+        self.panel = panel
+        self.create = create
+
+    async def on_submit(self, interaction):
+        if not await self.panel.require_owner(interaction):
+            return
+        try:
+            code = self.panel.store.save(self.code.value, self.business.value, self.category.value,
+                                         self.amount.value, 0, create=self.create, kind=FREE_MEAL,
+                                         claim_limit=self.claims.value)
+        except ValueError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+            return
+        await interaction.response.edit_message(content=f"{code} saved.", embed=summary(self.panel.store), view=self.panel)
+
+
+class PartnerPromotion(discord.ui.Modal, title="Partner promotion and paid jobs"):
+    code = discord.ui.TextInput(label="Campaign code", max_length=20)
+    service = discord.ui.TextInput(label="Service to promote", max_length=80, required=False)
+    postal = discord.ui.TextInput(label="Postal", max_length=30, required=False)
+    contact = discord.ui.TextInput(label="Public in-city booking contact", max_length=100, required=False)
+    jobs = discord.ui.TextInput(label="Partner-confirmed paid jobs (total)", default="0", max_length=7)
+
+    def __init__(self, panel):
+        super().__init__()
+        self.panel = panel
+
+    async def on_submit(self, interaction):
+        if not await self.panel.require_owner(interaction):
+            return
+        try:
+            self.panel.store.save_partner_promo(self.code.value, self.service.value, self.postal.value,
+                                                self.contact.value, self.jobs.value)
+        except ValueError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+            return
+        await interaction.response.edit_message(content="Partner promotion saved.", embed=summary(self.panel.store),
+                                                view=self.panel)
+
+
 class CampaignVisibility(discord.ui.Modal, title="Change campaign visibility"):
     code = discord.ui.TextInput(label="Campaign code", placeholder="CP-MECHANIC", max_length=20)
     state = discord.ui.TextInput(label="Visibility", placeholder="live, paused, draft or archived", max_length=10)
@@ -74,12 +129,12 @@ class CityPerksView(discord.ui.View):
         self.origin = origin
         self.require_owner = require_owner
 
-    @discord.ui.button(label="Create draft", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Create fixed discount", style=discord.ButtonStyle.success)
     async def create(self, interaction, button):
         if await self.require_owner(interaction):
             await interaction.response.send_modal(CampaignEdit(self, True))
 
-    @discord.ui.button(label="Edit offer", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Edit fixed discount", style=discord.ButtonStyle.secondary)
     async def edit(self, interaction, button):
         if await self.require_owner(interaction):
             await interaction.response.send_modal(CampaignEdit(self, False))
@@ -98,6 +153,21 @@ class CityPerksView(discord.ui.View):
             view.add_item(discord.ui.Button(label="Manage City Perks", url=url))
             await interaction.response.send_message("This private link expires in five minutes and works once.",
                                                     view=view, ephemeral=True)
+
+    @discord.ui.button(label="Create free-meal offer", style=discord.ButtonStyle.success, row=1)
+    async def create_free(self, interaction, button):
+        if await self.require_owner(interaction):
+            await interaction.response.send_modal(FreeMealEdit(self, True))
+
+    @discord.ui.button(label="Edit free-meal offer", style=discord.ButtonStyle.secondary, row=1)
+    async def edit_free(self, interaction, button):
+        if await self.require_owner(interaction):
+            await interaction.response.send_modal(FreeMealEdit(self, False))
+
+    @discord.ui.button(label="Partner promotion", style=discord.ButtonStyle.secondary, row=1)
+    async def promotion(self, interaction, button):
+        if await self.require_owner(interaction):
+            await interaction.response.send_modal(PartnerPromotion(self))
 
     @discord.ui.button(label="Refresh stats", style=discord.ButtonStyle.secondary)
     async def refresh(self, interaction, button):

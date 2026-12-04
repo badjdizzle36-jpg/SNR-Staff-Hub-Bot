@@ -548,7 +548,6 @@ class DeliveryStore:
         description = ", ".join(f'{item["name"]} ×{item["quantity"]}' for item in items)
         if group_items is not None:
             description = "Order With Friends"
-        items_json = json.dumps(items, separators=(",", ":"))
         with (nullcontext(connection) if connection is not None else self.db.connect()) as conn:
             if connection is None:
                 conn.execute("BEGIN IMMEDIATE")
@@ -588,12 +587,15 @@ class DeliveryStore:
             entered_code = self.normalize_discount_code(discount_code)
             discount_amount = 0
             partner_discount = False
+            free_meal = False
             if entered_code:
                 discount = conn.execute(
                     "SELECT * FROM delivery_discount_codes WHERE code=?", (entered_code,)).fetchone()
                 if not discount and entered_code.startswith(PREFIX):
                     partner_discount = True
-                    discount_amount = check_discount(conn, entered_code, customer, subtotal, fulfillment_type, group_items)
+                    discount_amount, free_meal = check_discount(
+                        conn, entered_code, customer, subtotal, fulfillment_type, items, group_items
+                    )
                     if voucher_code or diner_pass_reward:
                         raise ValueError("Use City Perks on its own, or remove the code to use another reward.")
                 elif not discount or not discount["active"]:
@@ -653,6 +655,10 @@ class DeliveryStore:
                     raise ValueError("Your Diner Pass changed. Refresh the Order tab before using a reward.")
                 if total <= delivery_fee:
                     raise ValueError("Add a paid meal to use your Diner Pass reward.")
+            if free_meal:
+                free_item = next(item for item in items if item["unit_price"] == discount_amount)
+                free_item["city_perks_free_unit"] = True
+            items_json = json.dumps(items, separators=(",", ":"))
             cursor = conn.execute("""INSERT INTO web_delivery_orders
                 (customer_key,customer_name,deal_key,deal_name,price,postal,request_key,created_at,
                  channel_id,guild_id,items_json,notes,status_updated_at,subtotal,delivery_fee,
@@ -664,6 +670,9 @@ class DeliveryStore:
                  delivery_fee, discount_amount, entered_code or None, membership["name"], fulfillment_type,
                  birthday_discount, birthday_year, voucher_code or None, voucher_discount, pass_stamps, pickup_bay, diner_pass.snapshot(
                      diner_pass.reward_at(pass_stamps, diner_pass.reward_tiers(conn))) if pass_stamps else None))
+            if free_meal:
+                conn.execute("INSERT INTO city_perks_free_claims(order_id,code) VALUES(?,?)",
+                             (cursor.lastrowid, entered_code))
             self.daily_bonus.reserve(conn, cursor.lastrowid, key, fulfillment_type, subtotal,
                                      total - delivery_fee, items, bonus_offer)
             if voucher_code:
@@ -1253,7 +1262,7 @@ class DeliveryStore:
                 conn.execute("UPDATE web_delivery_orders SET status='processing',status_updated_at=?,late_alert_level=0 WHERE id=?",
                              (utc_now(), order_id))
             order = dict(row)
-            if any("participant_key" in item for item in self.items(order)):
+            if any("participant_key" in item or item.get("city_perks_free_unit") for item in self.items(order)):
                 results = self._order_sales(order, staff_id, staff_name, connection=conn)
                 if already_paid:
                     return order, results
@@ -1290,12 +1299,19 @@ class DeliveryStore:
             allocations[host_line] += int(order["delivery_fee"])
         elif allocations:
             allocations[-1] += charged_total - sum(allocations)
-        for allocation, (line_index, unit_index, item) in zip(allocations, units):
+        free_unit = next((index for index, (_, unit, item) in enumerate(units)
+                          if unit == 0 and item.get("city_perks_free_unit")), None)
+        if free_unit is not None:
+            allocations = [int(item["unit_price"]) for _, _, item in units]
+            allocations[free_unit] = 0
+            allocations[-1] += charged_total - sum(allocations)
+        for index, (allocation, (line_index, unit_index, item)) in enumerate(zip(allocations, units)):
             source_ref = (f"delivery:{order_id}" if not order.get("items_json")
                           else f"delivery:{order_id}:{line_index}:{unit_index}")
             results.append(self.db.record_sale(
                 item.get("participant_key", order["customer_name"]), item["key"], str(staff_id), staff_name,
-                source_ref=source_ref, price_override=allocation, connection=connection))
+                source_ref=source_ref, price_override=allocation, connection=connection,
+                award_loyalty=index != free_unit))
         return results
 
     def _finish_paid(self, conn, order, staff_id, staff_name, results):

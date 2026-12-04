@@ -1,16 +1,33 @@
 """Customer and owner pages for City Perks."""
 from html import escape
 
-from city_perks import CATEGORIES
+from city_perks import CATEGORIES, DEFAULT_CLAIMS, FIXED, FREE_MEAL, MAX_FREE_MEAL
+
+
+def headline(offer):
+    amount = offer["amount"]
+    return (f"First meal free up to £{amount:,}" if offer["kind"] == FREE_MEAL
+            else f"£{amount:,} off your first order")
+
+
+def partner_spotlight(offer):
+    if not offer["partner_service"]:
+        return ""
+    return f'''<aside class="perk-spotlight">
+      <p class="label">Support our partner</p>
+      <h2>{escape(offer["name"])}</h2>
+      <p><strong>{escape(offer["partner_service"])}</strong> · Postal {escape(offer["partner_postal"])}</p>
+      <p>Book with {escape(offer["partner_contact"])} and mention <strong>CASEYS</strong>.</p>
+    </aside>'''
 
 
 def campaign_card(offer):
     return f'''<article class="perk-campaign">
       <p class="label">{escape(offer["category"])}</p>
       <h2>{escape(offer["name"])}</h2>
-      <p><strong>£{offer["amount"]:,} off</strong> your first paid order with a
-      food subtotal of £{offer["minimum"]:,} or more.</p>
+      <p><strong>{headline(offer)}</strong></p>
       <a class="back" href="/perks/{offer["code"]}">View offer</a>
+      {partner_spotlight(offer)}
     </article>'''
 
 
@@ -26,32 +43,52 @@ def directory(offers):
 
 def offer_page(offer):
     code = offer["code"]
+    if offer["kind"] == FREE_MEAL:
+        left = max(0, offer["claim_limit"] - offer["claimed"])
+        terms = ("One eligible meal deal per new customer. We take the highest-priced eligible meal off your basket. "
+                 "Click & Collect is free. Delivery and extra meals are charged normally. Use this offer on its own.")
+        availability = f'<p role="status">{left:,} claims available</p>' if left else '<p class="notice">All claims are currently taken.</p>'
+    else:
+        left = None
+        terms = (f'Spend £{offer["minimum"]:,} or more on food for pickup or delivery. '
+                 'Available on an individual first purchase. Use this offer on its own.')
+        availability = ""
+    claim = f'<a class="back" href="/perks/{code}/start">Use offer</a>' if left != 0 else ""
     return f'''<section class="card perks">
       <p class="label">Casey’s City Perks · {escape(offer["category"])}</p>
       <h1>Casey’s × {escape(offer["name"])}</h1>
-      <p class="perk-amount">£{offer["amount"]:,} off your first order</p>
-      <p>Spend £{offer["minimum"]:,} or more on food for pickup or delivery.
-        Available on an individual first purchase. Use this offer on its own.</p>
+      <p class="perk-amount">{headline(offer)}</p>
+      <p>{terms}</p>{availability}
       <p>Checkout code <strong>{code}</strong></p>
-      <div class="rush-actions"><a class="back" href="/perks/{code}/start">Use offer</a>
+      <div class="rush-actions">{claim}
       <a class="back secondary" href="/menu">View meal deals</a>
       <a href="/perks">All City Perks</a></div>
+      {partner_spotlight(offer)}
     </section>'''
 
 
-def campaign_fields(offer=None):
+def campaign_fields(offer=None, kind=FIXED):
     values = dict(offer) if offer else {}
     options = "".join(
         f'<option {"selected" if category == values.get("category") else ""}>{category}</option>'
         for category in CATEGORIES
     )
     code = values.get("code", "")
+    kind = values.get("kind", kind)
+    if kind == FREE_MEAL:
+        pricing = f'''<label>Maximum free meal value (£)
+          <input name="amount" required type="number" min="1" max="{MAX_FREE_MEAL}" value="{values.get("amount", MAX_FREE_MEAL)}"></label>
+          <label>Claim limit <input name="claim_limit" required type="number" min="1" max="1000"
+          value="{values.get("claim_limit", DEFAULT_CLAIMS)}"></label>'''
+    else:
+        pricing = f'''<label>Discount (£) <input name="amount" required type="number" min="1" max="999999" value="{values.get("amount", "")}"></label>
+          <label>Minimum food subtotal (£) <input name="minimum" required type="number" min="2" max="1000000" value="{values.get("minimum", "")}"></label>'''
+
     return f'''<div class="perk-fields">
       <label>Partner name <input name="name" required minlength="2" maxlength="60" value="{escape(values.get("name", ""))}"></label>
       <label>Category <select name="category">{options}</select></label>
       <label>Campaign code <input name="code" required maxlength="20" pattern="CP-[A-Z0-9][A-Z0-9-]{{1,16}}" value="{code}" placeholder="CP-MECHANIC" {"readonly" if code else ""}></label>
-      <label>Discount (£) <input name="amount" required type="number" min="1" max="999999" value="{values.get("amount", "")}"></label>
-      <label>Minimum food subtotal (£) <input name="minimum" required type="number" min="2" max="1000000" value="{values.get("minimum", "")}"></label>
+      <input type="hidden" name="kind" value="{kind}">{pricing}
     </div>'''
 
 
@@ -66,13 +103,40 @@ def dashboard(offers, token, origin, message=""):
             for state, label in actions
             if state != offer["state"] and (offer["state"] != "archived" or state == "live")
         )
+        stats = (f'{offer["free_completed"]:,} free meals completed · {offer["claimed"]:,}/{offer["claim_limit"]:,} claims used or reserved'
+                 if offer["kind"] == FREE_MEAL else f'{offer["first_orders"]:,} first paid orders')
+        ad = (f'{headline(offer)} at Casey’s Diner through {offer["name"]}. '
+              + (f'First {offer["claim_limit"]} eligible customers. Collection free, delivery extra. '
+                 if offer["kind"] == FREE_MEAL else f'£{offer["minimum"]:,} minimum food subtotal. ')
+              + f'{origin}/perks/{code}')
+        reciprocal_ad = (f'{offer["name"]} · {offer["partner_service"]}. Postal {offer["partner_postal"]}. '
+                         f'Book with {offer["partner_contact"]} and mention CASEYS.')
+        reciprocal_copy = (f'<p><label>Partner promotion copy<textarea readonly>{escape(reciprocal_ad)}</textarea></label></p>'
+                           if offer["partner_service"] else "")
         cards.append(f'''<article class="perk-campaign">
           <p class="label">{offer["state"].capitalize()} · {escape(offer["category"])}</p>
           <h2>{escape(offer["name"])}</h2>
-          <p>{offer["visits"]:,} offer page visits · {offer["first_orders"]:,} first paid orders ·
-            {offer["repeat_customers"]:,} customers with a repeat web order</p>
+          <p>{offer["visits"]:,} offer page visits · {stats} ·
+            {offer["repeat_customers"]:,} customers returned for a paid web order</p>
+          <p>{offer["partner_jobs"]:,} jobs confirmed by the partner</p>
           <label>Share link <input readonly value="{escape(origin)}/perks/{code}"></label>
-          <p><a href="/perks/{code}/qr.png" download="{code}.png">Download partner QR</a></p>
+          <div class="rush-actions"><a href="/perks/{code}/qr.png" download="{code}-QR.png">Download QR</a>
+          <a href="/perks/{code}/flyer.svg" download="{code}-Flyer.svg">Download print flyer</a>
+          <button type="button" class="secondary" data-perk-flyer="/perks/{code}/flyer.svg" data-filename="{code}-Birdy.png">Download Birdy PNG</button>
+          <span role="status"></span></div>
+          <details><summary>Birdy copy</summary><p><label>Free meal or discount announcement
+          <textarea readonly>{escape(ad)}</textarea></label></p>{reciprocal_copy}</details>
+          <details><summary>Partner promotion and paid jobs</summary>
+          <form method="post" action="/perks/manage/partner">{hidden}
+            <input type="hidden" name="code" value="{code}">
+            <p>These details appear on the live offer page. Record paid jobs the partner confirms from customers who mention CASEYS.</p>
+            <div class="perk-fields">
+              <label>Service to promote<input name="service" maxlength="80" value="{escape(offer["partner_service"])}"></label>
+              <label>In-city postal<input name="postal" maxlength="30" value="{escape(offer["partner_postal"])}"></label>
+              <label>Public in-city booking contact<input name="contact" maxlength="100" value="{escape(offer["partner_contact"])}"></label>
+              <label>Partner-confirmed paid jobs<input name="jobs" type="number" min="0" max="1000000" value="{offer["partner_jobs"]}"></label>
+            </div><button type="submit">Save partner promotion</button>
+          </form></details>
           <details><summary>Edit offer</summary>
           <form method="post" action="/perks/manage/edit">{hidden}{campaign_fields(offer)}
             <button type="submit">Save changes</button></form></details>
@@ -85,10 +149,14 @@ def dashboard(offers, token, origin, message=""):
       <h1>Manage City Perks</h1>
       <p>Create a draft, download its QR and publish the offer when your partner is ready.</p>
       {notice}
-      <details class="perk-campaign" {"open" if not cards else ""}><summary>Create a campaign</summary>
+      <details class="perk-campaign" {"open" if not cards else ""}><summary>Create a free first-meal offer</summary>
+        <form method="post" action="/perks/manage/create">{hidden}{campaign_fields(kind=FREE_MEAL)}
+          <button type="submit">Create free-meal draft</button></form>
+      </details>
+      <details class="perk-campaign"><summary>Create a fixed discount offer</summary>
         <form method="post" action="/perks/manage/create">{hidden}{campaign_fields()}
           <button type="submit">Create draft</button></form>
       </details>
       <div class="perk-grid">{"".join(cards)}</div>
       <form method="post" action="/perks/manage/logout">{hidden}<button class="secondary">End owner session</button></form>
-    </section>'''
+    </section><script src="/perk-flyer.js" defer></script>'''

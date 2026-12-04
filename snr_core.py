@@ -445,6 +445,7 @@ class SNRDatabase:
     def record_sale(
         self, customer_name: str, deal_key: str, staff_id: str, staff_name: str,
         source_ref: str | None = None, price_override: int | None = None, *, connection=None,
+        award_loyalty: bool = True,
     ) -> dict[str, Any]:
         if deal_key not in DEALS:
             raise ValueError("Unknown deal selected.")
@@ -469,7 +470,7 @@ class SNRDatabase:
             shown = customer["display_name"]
 
             vip = vip_level_for_sales(int(customer["lifetime_sales"]) + 1, customer["vip_override"])
-            sale_points = deal.loyalty_points + int(vip["bonus_points"])
+            sale_points = deal.loyalty_points + int(vip["bonus_points"]) if award_loyalty else 0
             sale_tickets = 0
             previous_points_total = int(customer["loyalty_points"])
             new_points_total = previous_points_total + sale_points

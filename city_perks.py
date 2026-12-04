@@ -9,6 +9,14 @@ from contextlib import closing
 CATEGORIES = ("Mechanic", "Pawn Shop", "Nightclub", "Other")
 STATES = ("draft", "live", "paused", "archived")
 PREFIX = "CP-"
+FREE_MEAL = "free_meal"
+FIXED = "fixed"
+MAX_FREE_MEAL = 1000
+DEFAULT_CLAIMS = 10
+
+CLAIMS_SQL = """SELECT COUNT(*) FROM city_perks_free_claims c
+    JOIN web_delivery_orders o ON o.id=c.order_id
+    WHERE c.code={code} AND o.status<>'cancelled'"""
 
 
 def campaign_code(value):
@@ -18,7 +26,7 @@ def campaign_code(value):
     return code
 
 
-def check_discount(conn, code, customer, subtotal, fulfillment, group_items):
+def check_discount(conn, code, customer, subtotal, fulfillment, items, group_items):
     offer = conn.execute("SELECT * FROM city_perks WHERE code=? AND state='live'", (code,)).fetchone()
     if not offer:
         raise ValueError("That City Perks offer is currently unavailable. Remove the code to order without it.")
@@ -28,73 +36,135 @@ def check_discount(conn, code, customer, subtotal, fulfillment, group_items):
         "SELECT 1 FROM web_delivery_orders WHERE customer_key=? AND status='paid' LIMIT 1",
         (customer["customer_key"],)
     ).fetchone():
-        raise ValueError("City Perks is for your first paid purchase. Remove the code to continue.")
+        raise ValueError("City Perks is for your first order. Remove the code to continue.")
+    if offer["kind"] == FREE_MEAL:
+        reserved = conn.execute(CLAIMS_SQL.format(code="?"), (code,)).fetchone()[0]
+        if reserved >= offer["claim_limit"]:
+            raise ValueError("All free meal claims for this partner are currently taken. Remove the code to continue.")
+        eligible = [item["unit_price"] for item in items if 0 < item["unit_price"] <= offer["amount"]]
+        if not eligible:
+            raise ValueError(f'Choose a meal deal priced up to £{offer["amount"]:,} to use this offer.')
+        return max(eligible), True
     if subtotal < offer["minimum"]:
         raise ValueError(f"Add at least £{offer['minimum']:,} in food to use this City Perks offer.")
-    return offer["amount"]
+    return offer["amount"], False
 
 
 class CityPerks:
     def __init__(self, db):
         self.db = db
         with closing(db.connect()) as conn:
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS city_perks (
-                    code TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL,
-                    amount INTEGER NOT NULL, minimum INTEGER NOT NULL,
-                    state TEXT NOT NULL DEFAULT 'draft', visits INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE IF NOT EXISTS city_perks_access (
-                    digest TEXT PRIMARY KEY, actor TEXT NOT NULL, kind TEXT NOT NULL, expires INTEGER NOT NULL);
-            """)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS city_perks (
+                        code TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL,
+                        amount INTEGER NOT NULL, minimum INTEGER NOT NULL,
+                        state TEXT NOT NULL DEFAULT 'draft', visits INTEGER NOT NULL DEFAULT 0)
+                """)
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(city_perks)")}
+                for column, definition in (
+                    ("kind", "TEXT NOT NULL DEFAULT 'fixed'"),
+                    ("claim_limit", "INTEGER"),
+                    ("partner_service", "TEXT NOT NULL DEFAULT ''"),
+                    ("partner_postal", "TEXT NOT NULL DEFAULT ''"),
+                    ("partner_contact", "TEXT NOT NULL DEFAULT ''"),
+                    ("partner_jobs", "INTEGER NOT NULL DEFAULT 0"),
+                ):
+                    if column not in columns:
+                        conn.execute(f"ALTER TABLE city_perks ADD COLUMN {column} {definition}")
+                conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_free_claims (
+                    order_id INTEGER PRIMARY KEY REFERENCES web_delivery_orders(id) ON DELETE CASCADE,
+                    code TEXT NOT NULL REFERENCES city_perks(code))""")
+                conn.execute("CREATE INDEX IF NOT EXISTS city_perks_claim_code ON city_perks_free_claims(code)")
+                conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_access (
+                    digest TEXT PRIMARY KEY, actor TEXT NOT NULL, kind TEXT NOT NULL, expires INTEGER NOT NULL)""")
 
     def get(self, code):
         with closing(self.db.connect()) as conn:
-            return conn.execute("SELECT * FROM city_perks WHERE code=?", (code,)).fetchone()
+            return conn.execute(f"""SELECT p.*, ({CLAIMS_SQL.format(code="p.code")}) AS claimed
+                FROM city_perks p WHERE p.code=?""", (code,)).fetchone()
 
     def list(self, public=False):
         with closing(self.db.connect()) as conn:
             if public:
-                return conn.execute("SELECT * FROM city_perks WHERE state='live' ORDER BY name").fetchall()
-            return conn.execute("""
-                SELECT p.*,
+                return conn.execute(f"""SELECT p.*, ({CLAIMS_SQL.format(code="p.code")}) AS claimed
+                    FROM city_perks p WHERE state='live' ORDER BY name""").fetchall()
+            return conn.execute(f"""
+                SELECT p.*, ({CLAIMS_SQL.format(code="p.code")}) AS claimed,
+                  (SELECT COUNT(*) FROM city_perks_free_claims c JOIN web_delivery_orders o ON o.id=c.order_id
+                   WHERE c.code=p.code AND o.status='paid') AS free_completed,
                   (SELECT COUNT(*) FROM web_delivery_orders o
-                   WHERE o.discount_code=p.code AND o.status='paid') AS first_orders,
+                   WHERE o.discount_code=p.code AND o.status='paid' AND NOT EXISTS (
+                       SELECT 1 FROM city_perks_free_claims c WHERE c.order_id=o.id
+                   )) AS first_orders,
                   (SELECT COUNT(*) FROM web_delivery_orders o
                    WHERE o.discount_code=p.code AND o.status='paid' AND EXISTS (
                       SELECT 1 FROM web_delivery_orders r
                       WHERE r.customer_key=o.customer_key AND r.status='paid' AND r.id>o.id
+                        AND r.price>r.delivery_fee
                    )) AS repeat_customers
                 FROM city_perks p ORDER BY p.state='archived', p.name
             """).fetchall()
 
-    def save(self, code, name, category, amount, minimum, *, create):
+    def save(self, code, name, category, amount, minimum, *, create, kind=FIXED, claim_limit=None):
         code = campaign_code(code)
         name = " ".join(str(name).split())
         category = str(category).strip().title()
         if not 2 <= len(name) <= 60 or category not in CATEGORIES:
             raise ValueError("Use a business name of 2–60 characters and a listed category.")
+        if kind not in (FIXED, FREE_MEAL):
+            raise ValueError("Choose a campaign type.")
         try:
-            amount, minimum = int(amount), int(minimum)
+            amount = int(amount)
+            minimum = 0 if kind == FREE_MEAL else int(minimum)
+            claim_limit = int(claim_limit) if kind == FREE_MEAL else None
         except (ValueError, TypeError):
-            raise ValueError("Enter whole pound amounts for the discount and minimum.") from None
-        if not 0 < amount < minimum <= 1_000_000:
+            raise ValueError("Enter whole numbers for amounts and limits.") from None
+        if kind == FREE_MEAL:
+            if not 1 <= amount <= MAX_FREE_MEAL or not 1 <= claim_limit <= 1000:
+                raise ValueError("Use a meal value of £1–£1,000 and a cap of 1–1,000 claims.")
+        elif not 0 < amount < minimum <= 1_000_000:
             raise ValueError("The food minimum must be greater than the discount and at most £1,000,000.")
         with closing(self.db.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
             if create:
-                conn.execute("BEGIN IMMEDIATE")
                 if conn.execute("SELECT 1 FROM delivery_discount_codes WHERE code=?", (code,)).fetchone():
                     raise ValueError("That code is already used by a standard discount.")
                 if not conn.execute("""
-                    INSERT INTO city_perks(code,name,category,amount,minimum) VALUES(?,?,?,?,?)
-                    ON CONFLICT(code) DO NOTHING
-                """, (code, name, category, amount, minimum)).rowcount:
+                    INSERT INTO city_perks(code,name,category,amount,minimum,kind,claim_limit)
+                    VALUES(?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING
+                """, (code, name, category, amount, minimum, kind, claim_limit)).rowcount:
                     raise ValueError("This campaign already exists. Use Edit.")
-            elif not conn.execute(
-                "UPDATE city_perks SET name=?,category=?,amount=?,minimum=? WHERE code=?",
-                (name, category, amount, minimum, code)
-            ).rowcount:
-                raise ValueError("Campaign not found. Create a draft first.")
+            else:
+                if kind == FREE_MEAL and claim_limit < conn.execute(
+                    CLAIMS_SQL.format(code="?"), (code,)
+                ).fetchone()[0]:
+                    raise ValueError("The cap cannot be lower than reserved and completed claims.")
+                if not conn.execute("""
+                    UPDATE city_perks SET name=?,category=?,amount=?,minimum=?,claim_limit=?
+                    WHERE code=? AND kind=?
+                """, (name, category, amount, minimum, claim_limit, code, kind)).rowcount:
+                    raise ValueError("Campaign not found for this offer type. Use its matching edit form.")
         return code
+
+    def save_partner_promo(self, code, service, postal, contact, jobs):
+        code = campaign_code(code)
+        service, postal, contact = (" ".join(str(value).split()) for value in (service, postal, contact))
+        if len(service) > 80 or len(postal) > 30 or len(contact) > 100:
+            raise ValueError("Keep the service, postal and booking details within their field limits.")
+        if any((service, postal, contact)) and not all((service, postal, contact)):
+            raise ValueError("Fill in all three partner details, or clear all three to hide the promotion.")
+        try:
+            jobs = int(jobs)
+        except (ValueError, TypeError):
+            raise ValueError("Enter a whole number of partner-confirmed jobs.") from None
+        if not 0 <= jobs <= 1_000_000:
+            raise ValueError("Enter between 0 and 1,000,000 jobs.")
+        with closing(self.db.connect()) as conn, conn:
+            if not conn.execute("""UPDATE city_perks SET partner_service=?,partner_postal=?,
+                partner_contact=?,partner_jobs=? WHERE code=?""", (service, postal, contact, jobs, code)).rowcount:
+                raise ValueError("Campaign not found.")
 
     def set_state(self, code, state):
         code = campaign_code(code)

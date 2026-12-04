@@ -1130,3 +1130,17 @@ button, .back, .diner-auth form[action="/login"] button {
 @media (min-width: 35rem) {
   .perk-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.perk-spotlight {
+  margin-top: 1.25rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid #b58d5e;
+  border-radius: .85rem;
+  background: linear-gradient(135deg, #273d31, #232933);
+  color: #fff2dc;
+  overflow-wrap: anywhere;
+}
+.perk-spotlight h2 { margin: .3rem 0; }
+.perk-spotlight p:last-child { margin-bottom: 0; }
+.perk-campaign textarea { display: block; width: 100%; min-height: 5.5rem; margin-top: .25rem; }
+.perk-checkout { margin-block: .6rem; }
