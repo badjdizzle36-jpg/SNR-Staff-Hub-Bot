@@ -750,33 +750,87 @@ button, .back, .diner-auth form[action="/login"] button {
 }
 .home-order h2 { margin: 0 0 .3rem; color: #ffdfb2; font-size: clamp(1.2rem, 3.8vw, 1.5rem); }
 .home-order p { margin: 0; }
-.home-order small { color: #d0dce3; }
-.home-order-meal {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: clamp(.65rem, 3vw, 1.1rem);
-  align-items: center;
-}
-.home-order-meal p + p, .home-order-meal small + p { margin-top: .28rem; }
-.home-order-action {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .5rem;
-}
 .home-order button { min-height: 44px; }
-.home-order-reward {
-  padding: .45rem .65rem;
-  background: #15373e;
-  color: #c3f8f8;
-  border-radius: .45rem;
-}
 .home-order .top-order-track { margin: 0; }
-@media (max-width: 440px) {
-  .home-order-meal { grid-template-columns: minmax(0, 1fr); }
-  .home-order-meal .deal-photo { max-width: 20rem; margin-inline: auto; }
-  .home-order-action button { width: 100%; }
+
+.city-perks-feature {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  overflow: hidden;
+  margin: 0 0 1.2rem;
+  border: 1px solid #76dbd5;
+  border-radius: clamp(.95rem, 3vw, 1.4rem);
+  background: #142336;
+  color: #fff6df;
+  text-decoration: none;
+  box-shadow: 0 8px 26px #08132266;
+}
+.city-perks-feature-art {
+  position: absolute;
+  inset: 0 0 0 35%;
+  z-index: -1;
+  background: linear-gradient(90deg, #142336 0%, #142336ad 32%, transparent 77%),
+    url("/city-perks-diner.webp") 76% 52% / cover no-repeat;
+}
+.city-perks-feature-copy {
+  display: grid;
+  justify-items: start;
+  gap: .65rem;
+  max-width: 32rem;
+  padding: clamp(1.15rem, 4.8vw, 2.4rem);
+}
+.city-perks-feature-copy p { margin: 0; }
+.city-perks-feature-intro {
+  color: #8df3df;
+  font-size: .74rem;
+  font-weight: 800;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.city-perks-feature h2 {
+  margin: 0;
+  color: #fff4db;
+  font: bold clamp(2.35rem, 6vw, 4rem)/.98 Georgia, serif;
+  letter-spacing: -.055em;
+  text-wrap: balance;
+}
+.city-perks-feature-description {
+  max-width: 38ch;
+  color: #eaf2f6;
+  font-size: clamp(.96rem, 2.6vw, 1.08rem);
+  line-height: 1.55;
+}
+.city-perks-feature-live {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  color: #ffd895;
+  font-size: .87rem;
+  font-weight: 700;
+}
+.city-perks-feature-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: .9rem;
+  min-height: 44px;
+  margin-top: .3rem;
+  padding: .6rem .95rem;
+  border-radius: .65rem;
+  background: #a8f4e1;
+  color: #122936;
+  font-weight: 800;
+}
+.city-perks-feature:hover .city-perks-feature-cta { background: #dafff2; }
+.city-perks-feature:focus-visible { outline: 3px solid #ffe097; outline-offset: 4px; }
+@media (max-width: 39rem) {
+  .city-perks-feature { padding-top: clamp(7rem, 32vw, 10rem); }
+  .city-perks-feature-art {
+    inset: 0 0 auto;
+    height: clamp(8.5rem, 37vw, 12rem);
+    background: linear-gradient(0deg, #142336 0%, #14233622 48%, transparent 75%),
+      url("/city-perks-diner.webp") 62% 52% / cover no-repeat;
+  }
+  .city-perks-feature-copy { padding-top: .45rem; }
 }
 
 .diner-bonus {

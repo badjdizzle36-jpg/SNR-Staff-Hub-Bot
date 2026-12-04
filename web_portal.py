@@ -62,7 +62,6 @@ CHRISTMAS_MASTHEAD = """<div class="christmas-masthead">
   <div class="christmas-brand"><span>Merry Christmas from</span><strong>Casey’s Diner</strong></div>
 </div>"""
 CHRISTMAS_BANNERS = {
-    "home": "Christmas at the Diner",
     "order": "Christmas Orders",
     "rewards": "Christmas Rewards",
     "raffle": "Christmas Raffle",
@@ -86,7 +85,7 @@ def page(title: str, content: str) -> str:
     if december:
         body_class += " diner-christmas"
     masthead = CHRISTMAS_MASTHEAD if december else ""
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=30"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=31"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def perk_url(path: str, code: str = "", fragment: str = "") -> str:
@@ -296,7 +295,7 @@ def active_order_in(rows):
     return next((row for row in rows if row["status"] == "pending" or row["status"] in ACTIVE_ORDER_STATUSES), None)
 
 
-def quick_order_panel(rows, active, orders, service_mode, delivery_open, fee, pass_state):
+def home_order_status(active, service_mode, fee, ordering_configured):
     if active:
         order_id = int(active["id"])
         steps, stage = order_progress(active["status"], active.get("fulfillment_type") or "delivery")
@@ -315,7 +314,7 @@ def quick_order_panel(rows, active, orders, service_mode, delivery_open, fee, pa
           <button type="button" data-tab-target="order" data-order-focus>View order details</button>
         </section>'''
 
-    if service_mode == "closed" or fee or not orders.configured():
+    if service_mode == "closed" or fee or not ordering_configured:
         if service_mode == "closed":
             message = "Casey’s Diner is closed. Check back when service reopens."
         elif fee:
@@ -326,50 +325,30 @@ def quick_order_panel(rows, active, orders, service_mode, delivery_open, fee, pa
           <h2 id="home-order-title">Online ordering unavailable</h2><p>{message}</p>
         </section>'''
 
-    quantities = {}
-    previous_mode = "pickup"
-    for row in rows:
-        if row["status"] != "paid":
-            continue
-        items = orders.items(row)
-        if not items or packing_list(items) or any(item["key"] not in DEALS for item in items):
-            continue
-        for item in items:
-            key = item["key"]
-            quantities[key] = quantities.get(key, 0) + int(item["quantity"])
-        if all(1 <= qty <= 10 for qty in quantities.values()) and sum(quantities.values()) <= 20:
-            previous_mode = row.get("fulfillment_type")
-            break
-        quantities.clear()
+    return '<p class="staff-off-duty notice" role="status">' + NO_STAFF_MESSAGE + '</p>'
 
-    has_usual = bool(quantities)
-    button = "Reorder" if has_usual else "Start order"
-    quantities = quantities or {"single": 1}
-    first_deal = next(iter(quantities))
-    deal = DEALS[first_deal]
-    heading = "Order your usual" if has_usual else deal.name
-    names = " · ".join(f"{qty} × {DEALS[key].name}" if qty > 1 else DEALS[key].name
-                       for key, qty in quantities.items())
-    total = sum(DEALS[key].price * qty for key, qty in quantities.items())
-    mode = "delivery" if previous_mode == "delivery" and delivery_open else "pickup"
-    method = "Pickup &amp; delivery available" if delivery_open else "Click &amp; Collect available"
-    reward = diner_pass.reward_at(pass_state["stamps"], pass_state["tiers"]) if not pass_state["order_id"] else None
-    reward_hint = f'<p class="home-order-reward">{html.escape(reward.title)} ready to add at checkout</p>' if reward else ""
-    payload = html.escape(json.dumps(quantities, separators=(",", ":")), quote=True)
-    summary = names if has_usual else f"{deal.food} food + {deal.drinks} drink"
-    return f'''<section class="home-order" aria-labelledby="home-order-title" data-deal="{first_deal}">
-      <div class="home-order-meal">
-        <div class="deal-photo" aria-hidden="true"></div>
-        <div><h2 id="home-order-title">{heading}</h2>
-          <p>{html.escape(summary)}</p>
-          <p><strong>£{total:,}</strong> <small>food subtotal</small></p>
-        </div>
+
+def city_perks_feature(offers):
+    available = [offer for offer in offers
+                 if offer["kind"] != FREE_MEAL or offer["claimed"] < offer["claim_limit"]]
+    if len(available) == 1:
+        offer = available[0]
+        update = f'Live now · {html.escape(offer["name"])} · {city_perks_portal.headline(offer)}'
+    elif available:
+        update = f'{len(available):,} partner offers live now'
+    else:
+        update = "Check back for the next partner offer"
+    return f'''<a class="city-perks-feature" href="/perks" aria-labelledby="city-perks-feature-title">
+      <div class="city-perks-feature-art" aria-hidden="true"></div>
+      <div class="city-perks-feature-copy">
+        <p class="city-perks-feature-intro">Local partners · Exclusive offers</p>
+        <h2 id="city-perks-feature-title">Explore City Perks</h2>
+        <p class="city-perks-feature-description">Discover offers from Casey’s Diner and businesses around Unmatched.
+          See what’s live, check how to claim an offer, and find out how to visit or book with our partners.</p>
+        <p class="city-perks-feature-live">{update}</p>
+        <span class="city-perks-feature-cta">Browse City Perks <span aria-hidden="true">→</span></span>
       </div>
-      {reward_hint}
-      <div class="home-order-action"><small>{method}</small>
-        <button type="button" data-tab-target="order" data-quick-basket="{payload}" data-order-mode="{mode}">{button}</button>
-      </div>
-    </section>'''
+    </a>'''
 
 
 def daily_bonus_panel(offer, upcoming, ordering_open, has_active_order, delivery_open):
@@ -925,7 +904,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
                   service_token: str, groups=None, group_token="", partner_offer=None, partner_message="") -> str:
-    perks_link = '<a class="back secondary" href="/perks">Explore City Perks</a>' if orders.city_perks.list(public=True) else ""
+    perks_feature = city_perks_feature(orders.city_perks.list(public=True))
     recent = "".join(f'<div class="sale"><div><strong>{html.escape(str(s["deal_name"]))}</strong><br><small>{_sale_date(s["created_at"])}</small></div><span>+{int(s["loyalty_points"])} point(s)</span></div>' for s in customer.get("recent_sales", [])) or '<div class="notice">No recent visits to show.</div>'
     recovery = '' if accounts.has_security(customer['customer_key']) else f'''<section class="notice"><strong>Protect your password recovery</strong><p>This older account needs a memorable question. Set it now so you can reset your own password later.</p><form method="post" action="/set-security"><input type="hidden" name="security_request_key" value="{html.escape(security_token, quote=True)}"><select name="security_question" required><option value="" disabled selected>Choose a memorable question</option>{question_options()}</select><input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required><button type="submit">Save Memorable Answer</button></form></section>'''
     fee = orders.outstanding_fee(customer["customer_key"])
@@ -1004,10 +983,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
     groups = groups or []
     invite_count = sum(group["my_state"] == "invited" for group in groups)
     delivery_open = service["mode"] not in ("closed", "pickup_only", "delivery_paused")
-    quick_order = quick_order_panel(order_rows, active_order, orders, service["mode"], delivery_open, fee, pass_state)
-    if not active_order and service["mode"] != "closed" and not fee and orders.configured():
-        quick_order = (f'<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p>'
-                       f'<div class="staff-online">{quick_order}</div>')
+    order_status = home_order_status(active_order, service["mode"], fee, orders.configured())
     offer = orders.daily_bonus.today(customer["customer_key"])
     daily_bonus = daily_bonus_panel(offer, orders.daily_bonus.next_offer(),
                                     service["mode"] != "closed" and not fee and orders.configured(), active_order, delivery_open)
@@ -1032,7 +1008,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <header class="quick-app-head"><div class="quick-brand"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"></div><span class="quick-service {service_class}">● {service_text}</span></header>
       <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Diner Account</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
-      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{christmas_tab_banner("home", christmas)}{recovery}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>{quick_order}{perks_link}
+      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{perks_feature}{recovery}{order_status}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>
         <section class="store-card unified-card" aria-label="{html.escape(membership['name'])} membership card">
           <svg class="store-card-finish" viewBox="1 1 318 194" preserveAspectRatio="none" aria-hidden="true">
             {membership_card_finish(membership["name"], "home-card-finish")}
@@ -1966,7 +1942,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
             elif path == "/menu":
                 partner = self.requested_perk(parse_qs(parsed.query).get("perk", [""])[0])
                 self.send_html(200, menu_page(partner["code"] if partner and partner["state"] == "live" else ""))
-            elif path in ("/raffle-yagiza.webp", "/christmas-at-caseys.webp", "/christmas-garland.webp"):
+            elif path in ("/raffle-yagiza.webp", "/christmas-at-caseys.webp", "/christmas-garland.webp", "/city-perks-diner.webp"):
                 data = Path(__file__).with_name(path[1:]).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/webp")
