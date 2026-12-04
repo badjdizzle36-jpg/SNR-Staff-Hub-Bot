@@ -1088,3 +1088,25 @@ button, .back, .diner-auth form[action="/login"] button {
 .diner-christmas .menu-art { border-color: #e4ac65; box-shadow: 0 0 18px #db9c5b55; }
 .diner-christmas :is(.app-page-title, .rewards-hub > h2, .rush-leader-heading h3) { color: #ffe0ad; }
 .diner-christmas :is(.staff-off-duty, .debt-warning) { border-color: #e7a476; }
+
+/* City Perks */
+.perks h1 { margin: .3rem 0 .65rem; }
+.perk-grid { display: grid; gap: .9rem; margin: 1rem 0; }
+.perk-campaign {
+  min-width: 0;
+  padding: clamp(.9rem, 4vw, 1.6rem);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  background: linear-gradient(140deg, #263c3a, #222638 70%);
+}
+.perk-campaign h2 { margin: .35rem 0; overflow-wrap: anywhere; }
+.perk-campaign .label { margin: 0; }
+.perk-amount { color: var(--teal-ink); font-size: clamp(1.4rem, 6vw, 2.25rem); font-weight: 800; }
+.perk-fields { display: grid; gap: .65rem; margin: .8rem 0; }
+.perk-campaign label { display: block; }
+.perk-campaign input, .perk-campaign select { display: block; width: 100%; margin-top: .25rem; }
+.perk-campaign form { display: block; margin: .7rem 0 0; }
+.perk-campaign form.rush-actions { display: flex; flex-wrap: wrap; }
+@media (min-width: 35rem) {
+  .perk-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -5,10 +5,12 @@ import os
 import logging
 import hashlib
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlencode
 
 import diner_pass
+from city_perks_discord import CityPerksView, summary as city_perks_summary
 from crew import MODES as CREW_MODES
 from daily_bonus import DAYS as BONUS_DAYS, requirement as bonus_requirement, reward_label as bonus_label
 from group_orders import packing_list
@@ -135,6 +137,25 @@ async def require_owner(interaction: discord.Interaction) -> bool:
     else:
         await interaction.response.send_message(message, ephemeral=True)
     return False
+
+
+async def require_city_perks_owner(interaction: discord.Interaction) -> bool:
+    guild_id = GUILD_ID
+    if not guild_id:
+        with closing(db.connect()) as conn:
+            config = conn.execute("SELECT guild_id FROM web_delivery_settings WHERE id=1").fetchone()
+        guild_id = int(config["guild_id"]) if config else 0
+    if not guild_id or interaction.guild_id != guild_id:
+        await send_ephemeral(interaction, "Open City Perks in the configured Casey’s Diner server.")
+        return False
+    return await require_owner(interaction)
+
+
+async def open_city_perks(interaction: discord.Interaction) -> None:
+    if await require_city_perks_owner(interaction):
+        store = orders.city_perks
+        await send_ephemeral(interaction, embed=city_perks_summary(store),
+                             view=CityPerksView(store, WEBSITE_URL, require_city_perks_owner))
 
 
 def staff_ping(channel):
@@ -1634,6 +1655,10 @@ class OwnerAdminView(discord.ui.View):
     async def post_announcement(self, interaction, button):
         if await require_owner(interaction):
             await interaction.response.send_modal(DiscordAnnouncementModal())
+
+    @discord.ui.button(label="City Perks", style=discord.ButtonStyle.primary, row=4)
+    async def city_perks(self, interaction, button):
+        await open_city_perks(interaction)
 
     @discord.ui.button(label="Update Bot Branding", emoji="🖼️", style=discord.ButtonStyle.secondary)
     async def set_bot_logo(self, interaction, button):
@@ -3866,6 +3891,11 @@ async def snr_owner(interaction: discord.Interaction) -> None:
         "👑 **Casey’s Diner Owner Controls**\nManage memberships, shifts, finances and branding.",
         view=OwnerAdminView(), ephemeral=True,
     )
+
+
+@bot.tree.command(name="snrhub_city_perks", description="Owner: manage Casey’s City Perks partner offers.")
+async def snr_city_perks(interaction: discord.Interaction) -> None:
+    await open_city_perks(interaction)
 
 
 @bot.tree.command(name="snrhub_channels", description="Owner: route each Casey’s Diner alert to this private channel.")

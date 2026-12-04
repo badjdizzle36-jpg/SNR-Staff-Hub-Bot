@@ -4,17 +4,23 @@ import hashlib
 import hmac
 import html
 import json
+import os
+import re
 import secrets
 import time
 from collections import defaultdict, deque
 from datetime import date, datetime
 from http.cookies import SimpleCookie
+from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
+import qrcode
+
+import city_perks_portal
 import diner_pass
 from crew import MODES as CREW_MODES
 from daily_bonus import DAYS as BONUS_DAYS, requirement as bonus_requirement, reward_label as bonus_label
@@ -32,6 +38,7 @@ from snr_core import DEALS, VIP_LEVELS, SNRDatabase, normalize_name
 
 LONDON = ZoneInfo("Europe/London")
 MAX_REQUESTS_PER_MINUTE = 15
+WEBSITE_URL = os.getenv("WEBSITE_URL", "https://worker-production-2c48.up.railway.app").rstrip("/")
 ACTIVE_ORDER_STATUSES = ("accepted", "on_way", "arrived", "ready_for_pickup", "processing")
 def order_progress(status: str, fulfillment: str) -> tuple[list[str], int]:
     if fulfillment == "pickup":
@@ -77,7 +84,7 @@ def page(title: str, content: str) -> str:
     if december:
         body_class += " diner-christmas"
     masthead = CHRISTMAS_MASTHEAD if december else ""
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=27"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=28"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -435,7 +442,13 @@ def pickup_bay_status(order, token):
 
 
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
-                     services: CustomerServices, form_token: str, rows=None, offer=None) -> str:
+                     services: CustomerServices, form_token: str, rows=None, offer=None, partner_offer=None) -> str:
+    discount_value = partner_offer["code"] if partner_offer else ""
+    partner_notice = (
+        f'<p class="notice">City Perks · £{partner_offer["amount"]:,} off food orders of '
+        f'£{partner_offer["minimum"]:,} or more. Clear the code to order without this offer.</p>'
+        if partner_offer else ""
+    )
     if rows is None:
         rows = orders.summary(customer["customer_key"])
     service = orders.service_mode()
@@ -576,7 +589,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                   <input type="checkbox" id="use-diner-pass" name="use_diner_pass" value="{pass_state["stamps"]}">
                   <span><strong>Add my Diner Pass reward</strong><small>{html.escape(pass_reward.contents)}</small></span>
                 </label>'''
-            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br>Total before discounts: <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div><input name="discount_code" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
+            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br>Total before discounts: <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div>{partner_notice}<input name="discount_code" value="{discount_value}" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
         else:
             order_form = f'<div class="deal-list">{choices}</div><div class="notice">Online delivery is being set up. Please contact Casey’s Diner for now.</div>'
     return f'''<section class="app-page delivery" id="delivery"><h2 class="app-page-title">🍔 Click &amp; Collect or Delivery</h2><div class="drawer-body"><p class="muted">Choose your meals and quantities, then collect from Casey’s Diner or have them delivered.</p>{order_form}<details class="compact-info" id="previous-orders"><summary>Previous orders</summary><div class="history">{recent or '<p class="muted">No orders yet.</p>'}</div></details></div></section>'''
@@ -867,7 +880,8 @@ def crew_panel(store, customer):
 def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shifts: StaffShifts,
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
-                  service_token: str, groups=None, group_token="") -> str:
+                  service_token: str, groups=None, group_token="", partner_offer=None) -> str:
+    perks_link = '<a class="back secondary" href="/perks">Explore City Perks</a>' if orders.city_perks.list(public=True) else ""
     recent = "".join(f'<div class="sale"><div><strong>{html.escape(str(s["deal_name"]))}</strong><br><small>{_sale_date(s["created_at"])}</small></div><span>+{int(s["loyalty_points"])} point(s)</span></div>' for s in customer.get("recent_sales", [])) or '<div class="notice">No recent visits to show.</div>'
     recovery = '' if accounts.has_security(customer['customer_key']) else f'''<section class="notice"><strong>Protect your password recovery</strong><p>This older account needs a memorable question. Set it now so you can reset your own password later.</p><form method="post" action="/set-security"><input type="hidden" name="security_request_key" value="{html.escape(security_token, quote=True)}"><select name="security_question" required><option value="" disabled selected>Choose a memorable question</option>{question_options()}</select><input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required><button type="submit">Save Memorable Answer</button></form></section>'''
     fee = orders.outstanding_fee(customer["customer_key"])
@@ -974,7 +988,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <header class="quick-app-head"><div class="quick-brand"><img src="/diner-icon.png?v=brand" alt="Casey’s Diner" width="640" height="640"></div><span class="quick-service {service_class}">● {service_text}</span></header>
       <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Diner Account</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
-      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{christmas_tab_banner("home", christmas)}{recovery}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>{quick_order}
+      <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{christmas_tab_banner("home", christmas)}{recovery}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>{quick_order}{perks_link}
         <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
           <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
@@ -993,7 +1007,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p>
         <p>Invite Casey’s accounts and place one order for the table.</p>
         <div id="friends-content">{group_html}</div>
-      </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows, offer)}</div>
+      </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows, offer, partner_offer)}</div>
       <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{christmas_tab_banner("raffle", christmas)}{raffle_section(customer, raffles, raffle_token)}</div>
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">{christmas_tab_banner("rewards", christmas)}
         <section class="rewards-hub" aria-labelledby="rewards-title">
@@ -1076,13 +1090,16 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             forwarded = self.headers.get("X-Forwarded-For")
             return forwarded.split(",")[0].strip() if forwarded else self.client_address[0]
 
-        def session_token(self) -> str:
+        def cookie_value(self, name: str) -> str:
             cookie = SimpleCookie()
             try:
                 cookie.load(self.headers.get("Cookie", ""))
-                return cookie["caseys_session"].value if "caseys_session" in cookie else ""
+                return cookie[name].value if name in cookie else ""
             except Exception:
                 return ""
+
+        def session_token(self) -> str:
+            return self.cookie_value("caseys_session")
 
         def owner(self) -> str | None:
             return accounts.owner(self.session_token())
@@ -1103,6 +1120,7 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Robots-Tag", "noindex, nofollow")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'")
             self.send_header("Cache-Control", "no-store")
@@ -1139,11 +1157,14 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             if not customer:
                 self.send_html(401, login_page("Please log in to open your Casey’s Diner account."))
                 return
+            partner = orders.city_perks.get(self.cookie_value("caseys_perk")) if not customer["lifetime_sales"] else None
+            if partner and partner["state"] != "live":
+                partner = None
             self.send_html(200, customer_page(
                 customer, claims, orders, shifts, accounts, raffles, services,
                 make_form_token(owner), make_form_token(owner), make_form_token(owner),
                 make_form_token(owner), make_form_token(owner),
-                friend_orders.view(owner), make_form_token(owner)
+                friend_orders.view(owner), make_form_token(owner), partner
             ))
 
         def kitchen_rush(self, method):
@@ -1168,10 +1189,92 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             except (ValueError, UnicodeError) as exc:
                 self.send_json(400, {"error": str(exc)})
 
+        def perks_dashboard(self, token, message="", status=200):
+            content = city_perks_portal.dashboard(orders.city_perks.list(), make_form_token(token), WEBSITE_URL, message)
+            self.send_html(status, page("Manage City Perks", content))
+
+        def show_perks(self, path, query):
+            store = orders.city_perks
+            session = self.cookie_value("caseys_perks_admin")
+            admin = store.verified_session(session)
+            if path == "/perks/manage":
+                if admin:
+                    self.perks_dashboard(session)
+                    return
+                token = parse_qs(query).get("key", [""])[0]
+                if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+                    content = f'''<section class="card perks"><h1>Manage City Perks</h1>
+                      <form method="post" action="/perks/manage/access"><input type="hidden" name="key" value="{token}">
+                      <button>Open owner dashboard</button></form></section>'''
+                    self.send_html(200, page("City Perks owner access", content))
+                else:
+                    self.send_html(403, page("City Perks owner access", '<section class="card"><h1>Owner access</h1><p>Open City Perks from the Discord owner hub for a private website login link.</p></section>'))
+                return
+            if path == "/perks":
+                self.send_html(200, page("City Perks", city_perks_portal.directory(store.list(public=True))))
+                return
+            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png))?", path)
+            offer = store.get(match[1]) if match else None
+            action = match[2] if match else None
+            if not offer or (offer["state"] != "live" and not (admin and action == "qr.png")):
+                self.send_html(404, page("City Perks", '<section class="card"><h1>This offer is unavailable</h1><a class="back" href="/perks">View City Perks</a></section>'))
+                return
+            code = offer["code"]
+            if action == "start":
+                self.redirect("/account#order" if self.owner() else "/login",
+                              f"caseys_perk={code}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax")
+            elif action == "qr.png":
+                with BytesIO() as output:
+                    qrcode.make(f"{WEBSITE_URL}/perks/{code}").save(output, format="PNG")
+                    image = output.getvalue()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(image)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(image)
+            else:
+                if not admin:
+                    store.count_visit(code)
+                self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer)))
+
+        def change_perks(self, path, data):
+            store = orders.city_perks
+            if path == "/perks/manage/access":
+                try:
+                    session = store.exchange(data.get("key", ""))
+                except ValueError as exc:
+                    self.send_html(403, page("City Perks owner access", f'<section class="card"><h1>Open a new link</h1><p>{html.escape(str(exc))}</p></section>'))
+                    return
+                self.redirect("/perks/manage", f"caseys_perks_admin={session}; Path=/perks; Max-Age=1200; Secure; HttpOnly; SameSite=Lax")
+                return
+            session = self.cookie_value("caseys_perks_admin")
+            if not store.verified_session(session) or not valid_form_token(session, data.get("token", "")):
+                self.send_html(403, page("City Perks owner access", '<section class="card"><h1>Owner access expired</h1><p>Open a new owner link in Discord or refresh the dashboard.</p></section>'))
+                return
+            try:
+                if path in ("/perks/manage/create", "/perks/manage/edit"):
+                    store.save(*(data.get(field, "") for field in ("code", "name", "category", "amount", "minimum")),
+                               create=path.endswith("/create"))
+                elif path == "/perks/manage/state":
+                    store.set_state(data.get("code", ""), data.get("state", ""))
+                elif path == "/perks/manage/logout":
+                    store.logout(session)
+                    self.redirect("/perks/manage", "caseys_perks_admin=; Path=/perks; Max-Age=0; Secure; HttpOnly; SameSite=Lax")
+                    return
+                else:
+                    raise ValueError("Unknown City Perks action.")
+            except ValueError as exc:
+                self.perks_dashboard(session, str(exc), 400)
+            else:
+                self.redirect("/perks/manage")
+
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             path = parsed.path
-            if path == "/kitchen-rush":
+            if path == "/perks" or path.startswith("/perks/"):
+                self.show_perks(path, parsed.query)
+            elif path == "/kitchen-rush":
                 self.kitchen_rush("GET")
             elif path == "/kitchen-rush.js":
                 data = Path(__file__).with_name("kitchen-rush.js").read_bytes()
@@ -1799,9 +1902,12 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
             path, data = urlparse(self.path).path, {}
             try:
                 data = self.read_form()
-                if path == "/login":
+                if path.startswith("/perks/manage/"):
+                    self.change_perks(path, data)
+                elif path == "/login":
                     token = accounts.login(data.get("name", ""), data.get("password", ""))
-                    self.redirect("/account", self.session_cookie(token))
+                    self.redirect("/account#order" if self.cookie_value("caseys_perk") else "/account",
+                                  self.session_cookie(token))
                 elif path == "/request-access":
                     if data.get("password", "") != data.get("confirm", ""):
                         raise ValueError("The two passwords do not match.")

@@ -10,6 +10,7 @@ from daily_bonus import DailyBonus
 from crew import CrewStore
 
 from snr_core import DEALS, normalize_name, utc_now
+from city_perks import CityPerks, PREFIX, check_discount
 from staff_shifts import StaffShifts
 
 NO_STAFF_MESSAGE = "No staff are currently clocked in. Pickup and delivery are temporarily unavailable."
@@ -47,6 +48,7 @@ class DeliveryStore:
     def __init__(self, db):
         self.db = db
         StaffShifts(db)
+        self.city_perks = CityPerks(db)
         with db.connect() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS web_delivery_settings (
@@ -259,6 +261,8 @@ class DeliveryStore:
     def create_discount_code(self, code, discount_type, amount, max_uses, expires_on,
                              staff_id, staff_name):
         code = self.normalize_discount_code(code)
+        if code.startswith(PREFIX):
+            raise ValueError("Codes starting with CP- are managed in City Perks.")
         if not re.fullmatch(r"[A-Z0-9-]{3,20}", code):
             raise ValueError("Code must be 3–20 letters, numbers or hyphens.")
         discount_type = str(discount_type).strip().lower()
@@ -583,22 +587,30 @@ class DeliveryStore:
             delivery_fee = int(membership["delivery_fee"]) if fulfillment_type == "delivery" else 0
             entered_code = self.normalize_discount_code(discount_code)
             discount_amount = 0
+            partner_discount = False
             if entered_code:
                 discount = conn.execute(
                     "SELECT * FROM delivery_discount_codes WHERE code=?", (entered_code,)).fetchone()
-                if not discount or not discount["active"]:
+                if not discount and entered_code.startswith(PREFIX):
+                    partner_discount = True
+                    discount_amount = check_discount(conn, entered_code, customer, subtotal, fulfillment_type, group_items)
+                    if voucher_code or diner_pass_reward:
+                        raise ValueError("Use City Perks on its own, or remove the code to use another reward.")
+                elif not discount or not discount["active"]:
                     raise ValueError("That discount code is not valid.")
-                if discount["expires_on"] and discount["expires_on"] < date.today().isoformat():
-                    raise ValueError("That discount code has expired.")
-                if discount["max_uses"] is not None and int(discount["uses"]) >= int(discount["max_uses"]):
-                    raise ValueError("That discount code has reached its usage limit.")
-                discount_amount = self._discount_amount(discount, subtotal)
-                conn.execute("UPDATE delivery_discount_codes SET uses=uses+1 WHERE code=?", (entered_code,))
+                if discount:
+                    if discount["expires_on"] and discount["expires_on"] < date.today().isoformat():
+                        raise ValueError("That discount code has expired.")
+                    if discount["max_uses"] is not None and int(discount["uses"]) >= int(discount["max_uses"]):
+                        raise ValueError("That discount code has reached its usage limit.")
+                    discount_amount = self._discount_amount(discount, subtotal)
+                    conn.execute("UPDATE delivery_discount_codes SET uses=uses+1 WHERE code=?", (entered_code,))
             _, birthday_config, birthday_ready, _ = self._birthday_eligibility_conn(conn, key)
             birthday_discount = (self._discount_amount(birthday_config, subtotal - discount_amount)
                                  if birthday_ready and group_items is None else 0)
-            if group_items is not None:
+            if group_items is not None or partner_discount:
                 birthday_ready = False
+                birthday_discount = 0
             birthday_year = datetime.now(ZoneInfo("Europe/London")).year if birthday_ready else None
             voucher_code = str(voucher_code or "").strip().upper()
             voucher_discount = 0
