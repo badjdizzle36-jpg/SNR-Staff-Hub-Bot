@@ -61,7 +61,7 @@ def offer_page(offer):
       <p>{terms}</p>{availability}
       <p>Checkout code <strong>{code}</strong></p>
       <div class="rush-actions">{claim}
-      <a class="back secondary" href="/menu">View meal deals</a>
+      <a class="back secondary" href="/menu?perk={code}">View meal deals</a>
       <a href="/perks">All City Perks</a></div>
       {partner_spotlight(offer)}
     </section>'''

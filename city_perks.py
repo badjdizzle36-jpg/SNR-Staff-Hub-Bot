@@ -28,16 +28,20 @@ def campaign_code(value):
     return code
 
 
+def is_first_order(conn, customer):
+    return not customer["lifetime_sales"] and not conn.execute(
+        "SELECT 1 FROM web_delivery_orders WHERE customer_key=? AND status='paid' LIMIT 1",
+        (customer["customer_key"],)
+    ).fetchone()
+
+
 def check_discount(conn, code, customer, subtotal, fulfillment, items, group_items):
     offer = conn.execute("SELECT * FROM city_perks WHERE code=? AND state='live'", (code,)).fetchone()
     if not offer:
         raise ValueError("That City Perks offer is currently unavailable. Remove the code to order without it.")
     if fulfillment not in ("pickup", "delivery") or group_items is not None:
         raise ValueError("City Perks applies to individual pickup and delivery orders.")
-    if customer["lifetime_sales"] or conn.execute(
-        "SELECT 1 FROM web_delivery_orders WHERE customer_key=? AND status='paid' LIMIT 1",
-        (customer["customer_key"],)
-    ).fetchone():
+    if not is_first_order(conn, customer):
         raise ValueError("City Perks is for your first order. Remove the code to continue.")
     if offer["kind"] == FREE_MEAL:
         reserved = conn.execute(CLAIMS_SQL.format(code="?"), (code,)).fetchone()[0]
@@ -82,6 +86,18 @@ class CityPerks:
                 conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_access (
                     digest TEXT PRIMARY KEY, actor TEXT NOT NULL, kind TEXT NOT NULL, expires INTEGER NOT NULL)""")
                 activity.initialize(conn)
+
+    def customer_offer(self, offer, customer):
+        if not offer:
+            return None, ""
+        if offer["state"] != "live":
+            return None, "This City Perks offer is no longer available."
+        with closing(self.db.connect()) as conn:
+            if not is_first_order(conn, customer):
+                return None, "This City Perks offer is for your first Casey’s order. You can still order at the usual price."
+        if offer["kind"] == FREE_MEAL and offer["claimed"] >= offer["claim_limit"]:
+            return None, "All free meal claims for this partner are currently taken."
+        return offer, ""
 
     def get(self, code):
         with closing(self.db.connect()) as conn:

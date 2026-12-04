@@ -3104,7 +3104,9 @@ def delivery_order_embed(row):
     voucher_discount = int(row.get('voucher_discount') or 0)
     breakdown = [f"Food: **{money(subtotal)}**"]
     if discount:
-        breakdown.append(f"Code **{discord.utils.escape_markdown(row.get('discount_code') or '')}**: **−{money(discount)}**")
+        discount_code = row.get("discount_code") or ""
+        label = "City Perks promo" if discount_code.startswith("CP-") else "Code"
+        breakdown.append(f"{label} **{discord.utils.escape_markdown(discount_code)}**: **−{money(discount)}**")
     if birthday_discount:
         breakdown.append(f"🎂 Birthday reward: **−{money(birthday_discount)}**")
     if row.get('voucher_code'):

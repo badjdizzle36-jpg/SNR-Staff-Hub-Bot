@@ -546,6 +546,7 @@ class DeliveryStore:
         if units > 20:
             raise ValueError("A delivery can contain up to 20 deals in total.")
         subtotal = sum(item["line_total"] for item in items)
+        entered_code = self.normalize_discount_code(discount_code)
         description = ", ".join(f'{item["name"]} ×{item["quantity"]}' for item in items)
         if group_items is not None:
             description = "Order With Friends"
@@ -568,6 +569,8 @@ class DeliveryStore:
             if pending:
                 if group_items is not None:
                     raise ValueError("Finish your existing order before submitting the group basket.")
+                if entered_code.startswith(PREFIX) and entered_code != pending["discount_code"]:
+                    raise ValueError("You have an active order. Finish or cancel it before placing a City Perks order.")
                 return dict(pending)
             config = conn.execute("SELECT * FROM web_delivery_settings WHERE id=1").fetchone()
             if not config:
@@ -585,7 +588,6 @@ class DeliveryStore:
                 raise ValueError("Customer account not found.")
             membership = self.db.membership(customer)
             delivery_fee = int(membership["delivery_fee"]) if fulfillment_type == "delivery" else 0
-            entered_code = self.normalize_discount_code(discount_code)
             discount_amount = 0
             partner_discount = False
             free_meal = False

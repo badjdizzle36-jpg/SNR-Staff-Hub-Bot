@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 import qrcode
 
-from city_perks import FIXED, FREE_MEAL
+from city_perks import FIXED, FREE_MEAL, campaign_code
 from city_perks_flyer import flyer
 import city_perks_portal
 import diner_pass
@@ -89,7 +89,12 @@ def page(title: str, content: str) -> str:
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=30"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
-def menu_page() -> str:
+def perk_url(path: str, code: str = "", fragment: str = "") -> str:
+    query = ("&" if "?" in path else "?") + "perk=" + code if code else ""
+    return path + query + fragment
+
+
+def menu_page(perk_code: str = "") -> str:
     deals = "".join(
         f'<article class="menu-deal"><div><h2>{html.escape(deal.name)}</h2>'
         f'<p>{html.escape(deal.item_summary)}</p></div>'
@@ -98,7 +103,7 @@ def menu_page() -> str:
     )
     return page("Meal deals", f'''<section class="card diner-menu">
       <a class="menu-art" href="/caseys-menu.jpg" aria-label="View the full Casey’s Diner poster"><img src="/caseys-menu.jpg" alt="" width="1122" height="1402"></a>
-      <h1>Meal deals</h1>{deals}<a class="back" href="/login">Log in to order</a>
+      <h1>Meal deals</h1>{deals}<a class="back" href="{html.escape(perk_url("/login", perk_code))}">Log in to order</a>
     </section>''')
 
 
@@ -114,16 +119,22 @@ def birthday_options() -> tuple[str, str]:
     return months, days
 
 
-def login_page(message: str = "", selected: str = "", registering: bool = False, *, crew_enabled=True, crew_code="") -> str:
+def login_page(message: str = "", selected: str = "", registering: bool = False, *, crew_enabled=True, crew_code="", partner=None) -> str:
     notice = f'<div class="notice" role="alert">{html.escape(message)}</div>' if message else ""
     questions = question_options()
     username = html.escape(selected, quote=True)
+    perk_code = partner["code"] if partner else ""
+    perk_field = f'<input type="hidden" name="perk" value="{perk_code}">' if partner else ""
+    perk_notice = (f'<p class="notice">City Perks · {city_perks_portal.headline(partner)}. '
+                   'Your offer will carry over to your order.</p>' if partner else "")
+    login_url = perk_url("/login", perk_code)
+    register_url = perk_url("/login?tab=register", perk_code)
     if registering:
         crew_field = (f'<label for="crew-signup">Crew Code (optional)</label><input id="crew-signup" '
                       f'name="crew_code" maxlength="8" autocapitalize="characters" autocomplete="off" '
                       f'value="{html.escape(crew_code, quote=True)}" placeholder="Code from a friend">'
                       if crew_enabled else "")
-        fields = f'''<form method="post" action="/request-access">
+        fields = f'''<form method="post" action="/request-access">{perk_field}
           <label for="username">Username</label><input id="username" name="name" minlength="2" maxlength="60" value="{username}" autocomplete="username" placeholder="Exact character name" required>
           <label for="password">Password</label><input id="password" type="password" name="password" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" placeholder="At least {MIN_PASSWORD_LENGTH} characters" required>
           <label for="confirm">Confirm password</label><input id="confirm" type="password" name="confirm" minlength="{MIN_PASSWORD_LENGTH}" maxlength="128" autocomplete="new-password" required>
@@ -131,7 +142,7 @@ def login_page(message: str = "", selected: str = "", registering: bool = False,
           <label for="answer">Memorable answer</label><input id="answer" type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" required>
           {crew_field}<button type="submit">Register</button></form>'''
     else:
-        fields = f'''<form method="post" action="/login">
+        fields = f'''<form method="post" action="/login">{perk_field}
           <label for="username">Username</label><input id="username" name="name" maxlength="60" value="{username}" autocomplete="username" placeholder="Enter username" required>
           <label for="password">Password</label><input id="password" type="password" name="password" maxlength="128" autocomplete="current-password" placeholder="Enter password" required>
           <button type="submit">Log in</button></form>
@@ -149,10 +160,10 @@ def login_page(message: str = "", selected: str = "", registering: bool = False,
     return page("Register" if registering else "Log in", f'''
       <section class="card diner-auth">{DINER_BRAND}
         <nav class="diner-auth-tabs" aria-label="Account access">
-          <a href="/login"{login_current}>Login</a><a href="/login?tab=register"{register_current}>Register</a>
-        </nav>{notice}{fields}
+          <a href="{html.escape(login_url)}"{login_current}>Login</a><a href="{html.escape(register_url)}"{register_current}>Register</a>
+        </nav>{notice}{perk_notice}{fields}
         <a class="diner-home-link" href="/home">← Return to home page</a>
-        <p class="diner-welcome"><a href="/menu">View meal deals</a></p>
+        <p class="diner-welcome"><a href="{perk_url("/menu", perk_code)}">View meal deals</a></p>
       </section>''')
 
 
@@ -446,19 +457,17 @@ def pickup_bay_status(order, token):
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                      services: CustomerServices, form_token: str, rows=None, offer=None, partner_offer=None) -> str:
     discount_value = partner_offer["code"] if partner_offer else ""
-    free_offer = partner_offer if partner_offer and partner_offer["kind"] == FREE_MEAL else None
     partner_notice = ""
-    if free_offer:
+    if partner_offer:
+        kind = partner_offer["kind"]
+        minimum = partner_offer["minimum"]
+        terms = ('The highest-priced eligible meal is free. Delivery and extra meals are charged normally.'
+                 if kind == FREE_MEAL else f'Applies to a food subtotal of £{minimum:,} or more.')
         partner_notice = (
-            f'<div class="notice perk-checkout" data-perk-code="{discount_value}" data-perk-cap="{free_offer["amount"]}">'
-            f'<strong>{city_perks_portal.headline(free_offer)}</strong><br>'
-            'The highest-priced eligible meal in your basket is free. Delivery and any extra meals are charged normally. '
-            'Clear the code to skip the offer.</div>'
-        )
-    elif partner_offer:
-        partner_notice = (
-            f'<p class="notice">City Perks · £{partner_offer["amount"]:,} off food orders of '
-            f'£{partner_offer["minimum"]:,} or more. Clear the code to order without this offer.</p>'
+            f'<div class="notice perk-checkout" data-perk-code="{discount_value}" data-perk-kind="{kind}" '
+            f'data-perk-cap="{partner_offer["amount"]}" data-perk-minimum="{minimum}">'
+            f'<strong>City Perks code {discount_value} added</strong><br>'
+            f'{city_perks_portal.headline(partner_offer)}. {terms} Clear the code to order without this offer.</div>'
         )
     if rows is None:
         rows = orders.summary(customer["customer_key"])
@@ -600,7 +609,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                   <input type="checkbox" id="use-diner-pass" name="use_diner_pass" value="{pass_state["stamps"]}">
                   <span><strong>Add my Diner Pass reward</strong><small>{html.escape(pass_reward.contents)}</small></span>
                 </label>'''
-            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br><span id="delivery-total-label">Total before discounts:</span> <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div>{partner_notice}<input name="discount_code" value="{discount_value}" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
+            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br><small id="perk-discount-preview" hidden></small><span id="delivery-total-label">Total before discounts:</span> <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div>{partner_notice}<input name="discount_code" value="{discount_value}" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
         else:
             order_form = f'<div class="deal-list">{choices}</div><div class="notice">Online delivery is being set up. Please contact Casey’s Diner for now.</div>'
     return f'''<section class="app-page delivery" id="delivery"><h2 class="app-page-title">🍔 Click &amp; Collect or Delivery</h2><div class="drawer-body"><p class="muted">Choose your meals and quantities, then collect from Casey’s Diner or have them delivered.</p>{order_form}<details class="compact-info" id="previous-orders"><summary>Previous orders</summary><div class="history">{recent or '<p class="muted">No orders yet.</p>'}</div></details></div></section>'''
@@ -909,7 +918,8 @@ def crew_panel(store, customer):
 def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shifts: StaffShifts,
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
-                  service_token: str, groups=None, group_token="", partner_offer=None) -> str:
+                  service_token: str, groups=None, group_token="", partner_offer=None, partner_message="") -> str:
+    perk_status = f'<p class="notice" role="status">{html.escape(partner_message)}</p>' if partner_message else ""
     perks_link = '<a class="back secondary" href="/perks">Explore City Perks</a>' if orders.city_perks.list(public=True) else ""
     recent = "".join(f'<div class="sale"><div><strong>{html.escape(str(s["deal_name"]))}</strong><br><small>{_sale_date(s["created_at"])}</small></div><span>+{int(s["loyalty_points"])} point(s)</span></div>' for s in customer.get("recent_sales", [])) or '<div class="notice">No recent visits to show.</div>'
     recovery = '' if accounts.has_security(customer['customer_key']) else f'''<section class="notice"><strong>Protect your password recovery</strong><p>This older account needs a memorable question. Set it now so you can reset your own password later.</p><form method="post" action="/set-security"><input type="hidden" name="security_request_key" value="{html.escape(security_token, quote=True)}"><select name="security_question" required><option value="" disabled selected>Choose a memorable question</option>{question_options()}</select><input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required><button type="submit">Save Memorable Answer</button></form></section>'''
@@ -1034,7 +1044,7 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <div class="quick-actions"><button type="button" class="quick-action" data-tab-target="order" data-order-history>My orders</button><button type="button" class="quick-action" data-tab-target="visits">My visits</button></div>
         {help_centre}
       </div>
-      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order">{christmas_tab_banner("order", christmas)}<details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
+      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order">{christmas_tab_banner("order", christmas)}{perk_status}<details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
         <summary>Order With Friends</summary>
         <p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p>
         <p>Invite Casey’s accounts and place one order for the table.</p>
@@ -1183,21 +1193,35 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
         def session_cookie(token: str) -> str:
             return f"caseys_session={token}; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=None; Partitioned"
 
-        def show_account(self) -> None:
+        def requested_perk(self, explicit: str = ""):
+            raw = explicit or self.cookie_value("caseys_perk")
+            try:
+                return orders.city_perks.get(campaign_code(raw)) if raw else None
+            except ValueError:
+                return None
+
+        @staticmethod
+        def perk_cookie(code: str) -> str:
+            return f"caseys_perk={code}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=None; Partitioned"
+
+        def show_account(self, perk_code: str = "") -> None:
             owner = self.owner()
             customer = db.get_customer(owner) if owner else None
+            requested = self.requested_perk(perk_code)
+            code = requested["code"] if requested else ""
             if not customer:
-                self.send_html(401, login_page("Please log in to open your Casey’s Diner account."))
+                if code:
+                    self.redirect(perk_url("/login", code))
+                else:
+                    self.send_html(401, login_page("Please log in to open your Casey’s Diner account."))
                 return
-            partner = orders.city_perks.get(self.cookie_value("caseys_perk")) if not customer["lifetime_sales"] else None
-            if partner and partner["state"] != "live":
-                partner = None
+            partner, message = orders.city_perks.customer_offer(requested, customer)
             self.send_html(200, customer_page(
                 customer, claims, orders, shifts, accounts, raffles, services,
                 make_form_token(owner), make_form_token(owner), make_form_token(owner),
                 make_form_token(owner), make_form_token(owner),
-                friend_orders.view(owner), make_form_token(owner), partner
-            ))
+                friend_orders.view(owner), make_form_token(owner), partner, message
+            ), self.perk_cookie(code) if code and perk_code else None)
 
         def kitchen_rush(self, method):
             owner = self.owner()
@@ -1255,8 +1279,8 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             if action == "start":
                 if not admin:
                     store.count_start(code)
-                self.redirect("/account#order" if self.owner() else "/login",
-                              f"caseys_perk={code}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax")
+                location = perk_url("/account", code, "#order") if self.owner() else perk_url("/login", code)
+                self.redirect(location, self.perk_cookie(code))
             elif action in ("qr.png", "flyer.svg"):
                 url = f"{WEBSITE_URL}/perks/{code}?from=qr"
                 if action == "flyer.svg":
@@ -1277,7 +1301,8 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 if not admin:
                     source = "qr" if parse_qs(query).get("from") == ["qr"] else "offer"
                     store.count_visit(code, source)
-                self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer)))
+                self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer)),
+                               self.perk_cookie(code) if not admin else None)
 
         def change_perks(self, path, data):
             store = orders.city_perks
@@ -1334,20 +1359,31 @@ const q=[...document.querySelectorAll(".deal-qty")],o=document.getElementById("d
 const perk = f?.querySelector(".perk-checkout");
 const code = f?.querySelector("[name=discount_code]");
 const totalLabel = document.getElementById("delivery-total-label");
+const perkPreview = document.getElementById("perk-discount-preview");
 const pounds = amount => "\\u00a3" + amount.toLocaleString("en-GB");
 const currentFee = () => mode?.value === "delivery" ? fee : 0;
 const total = () => {
-  let subtotal = 0, discount = 0;
+  let subtotal = 0, eligibleMeal = 0;
   const applyPerk = perk && code?.value.trim().toUpperCase() === perk.dataset.perkCode && mode?.value !== "instore";
+  const cap = Number(perk?.dataset.perkCap || 0);
   q.forEach(input => {
     const quantity = Number.parseInt(input.value, 10) || 0;
     const price = Number(input.dataset.price);
     subtotal += quantity * price;
-    if (applyPerk && quantity > 0 && price <= Number(perk.dataset.perkCap)) discount = Math.max(discount, price);
+    if (quantity > 0 && price <= cap) eligibleMeal = Math.max(eligibleMeal, price);
   });
+  let discount = 0;
+  if (applyPerk) {
+    if (perk.dataset.perkKind === "free_meal") discount = eligibleMeal;
+    else if (subtotal >= Number(perk.dataset.perkMinimum)) discount = cap;
+  }
   if (o) o.textContent = pounds(subtotal);
   if (z) z.textContent = pounds(subtotal + currentFee() - discount);
-  if (totalLabel) totalLabel.textContent = discount ? "Estimated total after free meal:" : "Total before discounts:";
+  if (totalLabel) totalLabel.textContent = discount ? "Estimated total after City Perks:" : "Total before discounts:";
+  if (perkPreview) {
+    perkPreview.hidden = !discount;
+    perkPreview.textContent = discount ? "City Perks discount: -"+pounds(discount)+" | " : "";
+  }
 };
 const syncMode = () => {
   const pickup = mode?.value !== "delivery";
@@ -1906,7 +1942,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 self.end_headers()
                 self.wfile.write(data)
             elif path in ("/account", "/card"):
-                self.show_account()
+                self.show_account(parse_qs(parsed.query).get("perk", [""])[0])
             elif path == "/staff-reset":
                 query = parse_qs(parsed.query)
                 name = query.get("name", [""])[0][:60]
@@ -1916,7 +1952,8 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 else:
                     self.send_html(200, staff_reset_page(name, code))
             elif path == "/menu":
-                self.send_html(200, menu_page())
+                partner = self.requested_perk(parse_qs(parsed.query).get("perk", [""])[0])
+                self.send_html(200, menu_page(partner["code"] if partner and partner["state"] == "live" else ""))
             elif path in ("/raffle-yagiza.webp", "/christmas-at-caseys.webp", "/christmas-garland.webp"):
                 data = Path(__file__).with_name(path[1:]).read_bytes()
                 self.send_response(200)
@@ -1951,11 +1988,15 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 self.end_headers()
                 self.wfile.write(data)
             elif path in ("/", "/login"):
+                partner = self.requested_perk(parse_qs(parsed.query).get("perk", [""])[0])
+                if partner and partner["state"] != "live":
+                    partner = None
                 if self.owner():
-                    self.redirect("/account")
+                    destination = perk_url("/account", partner["code"], "#order") if partner else "/account"
+                    self.redirect(destination)
                 else:
                     registering = parse_qs(parsed.query).get("tab") == ["register"]
-                    self.send_html(200, login_page(registering=registering,
+                    self.send_html(200, login_page(registering=registering, partner=partner,
                                                    crew_enabled=not registering or bool(accounts.crew.settings()["active"])))
             else:
                 self.send_html(404, login_page("Page not found."))
@@ -1977,8 +2018,9 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     self.change_perks(path, data)
                 elif path == "/login":
                     token = accounts.login(data.get("name", ""), data.get("password", ""))
-                    self.redirect("/account#order" if self.cookie_value("caseys_perk") else "/account",
-                                  self.session_cookie(token))
+                    partner = self.requested_perk(data.get("perk", ""))
+                    destination = perk_url("/account", partner["code"], "#order") if partner else "/account"
+                    self.redirect(destination, self.session_cookie(token))
                 elif path == "/request-access":
                     if data.get("password", "") != data.get("confirm", ""):
                         raise ValueError("The two passwords do not match.")
@@ -1986,7 +2028,9 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                         data.get("name", ""), data.get("password", ""),
                         data.get("security_question", ""), data.get("security_answer", ""), data.get("crew_code", ""),
                     )
-                    self.send_html(200, page("Account created", f'''<section class="card"><div class="label">Account created</div><h1>You’re ready to go!</h1><p>The Casey’s Diner account for <strong>{html.escape(result["customer_name"])}</strong> is active now.</p><div class="notice">You can log in immediately using the password you just chose. diner staff have been notified, but no approval is required.</div><a class="back" href="/">Log in to my account</a></section>'''))
+                    partner = self.requested_perk(data.get("perk", ""))
+                    login_url = perk_url("/login", partner["code"] if partner else "")
+                    self.send_html(200, page("Account created", f'''<section class="card"><div class="label">Account created</div><h1>You’re ready to go!</h1><p>The Casey’s Diner account for <strong>{html.escape(result["customer_name"])}</strong> is active now.</p><div class="notice">You can log in immediately using the password you just chose. diner staff have been notified, but no approval is required.</div><a class="back" href="{login_url}">Log in to my account</a></section>'''))
                 elif path == "/reset-password":
                     if data.get("password", "") != data.get("confirm", ""):
                         raise ValueError("The two passwords do not match.")
@@ -2067,9 +2111,15 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     if fulfillment_type == "instore":
                         self.redirect("/account#order")
                         return
-                    lines = "".join(f'<li>{item["quantity"]} × {html.escape(item["name"])} — £{item["line_total"]:,}</li>' for item in orders.items(result))
+                    lines = "".join(
+                        f'<li>{item["quantity"]} × {html.escape(item["name"])} — £{item["line_total"]:,}'
+                        f'{" · 1 meal covered by City Perks" if item.get("city_perks_free_unit") else ""}</li>'
+                        for item in orders.items(result)
+                    )
                     note = f'<p>Order note: <strong>{html.escape(result["notes"])}</strong></p>' if result.get("notes") else ""
-                    discount_line = (f'<p>Discount ({html.escape(result["discount_code"])}): <strong>−£{int(result["discount_amount"]):,}</strong></p>'
+                    discount_code = result.get("discount_code") or ""
+                    discount_label = "City Perks discount" if discount_code.startswith("CP-") else "Discount"
+                    discount_line = (f'<p>{discount_label} ({html.escape(discount_code)}): <strong>−£{int(result["discount_amount"]):,}</strong></p>'
                                      if int(result.get("discount_amount") or 0) else "")
                     birthday_line = (f'<p>🎂 Birthday reward: <strong>−£{int(result["birthday_discount"]):,}</strong></p>'
                                      if int(result.get("birthday_discount") or 0) else "")
@@ -2128,10 +2178,13 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                     self.send_html(404, login_page("Page not found."))
             except (ValueError, UnicodeError, KeyError) as exc:
                 if self.owner():
-                    self.send_html(400, page("Could not complete request", f'<section class="card"><h1>Could not complete that request</h1><div class="notice">{html.escape(str(exc))}</div><a class="back" href="/account">Back to my account</a></section>'))
+                    partner = self.requested_perk(data.get("discount_code", "")) if path == "/order" else None
+                    back_url = perk_url("/account", partner["code"] if partner else "", "#order" if path == "/order" else "")
+                    self.send_html(400, page("Could not complete request", f'<section class="card"><h1>Could not complete that request</h1><div class="notice">{html.escape(str(exc))}</div><a class="back" href="{back_url}">Back to my account</a></section>'))
                 else:
                     self.send_html(400, login_page(str(exc), data.get("name", ""), registering=path == "/request-access",
-                                                 crew_enabled=bool(accounts.crew.settings()["active"]), crew_code=data.get("crew_code", "")))
+                                                 crew_enabled=bool(accounts.crew.settings()["active"]), crew_code=data.get("crew_code", ""),
+                                                 partner=self.requested_perk(data.get("perk", ""))))
 
         def log_message(self, format: str, *args: object) -> None:
             return
