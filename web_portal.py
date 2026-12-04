@@ -10,6 +10,8 @@ import secrets
 import time
 from collections import defaultdict, deque
 from datetime import date, datetime
+from email import policy
+from email.parser import BytesParser
 from http.cookies import SimpleCookie
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import qrcode
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from city_perks import FIXED, FREE_MEAL, campaign_code
 from city_perks_flyer import flyer
@@ -85,7 +88,7 @@ def page(title: str, content: str) -> str:
     if december:
         body_class += " diner-christmas"
     masthead = CHRISTMAS_MASTHEAD if december else ""
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=31"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=32"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def perk_url(path: str, code: str = "", fragment: str = "") -> str:
@@ -331,20 +334,31 @@ def home_order_status(active, service_mode, fee, ordering_configured):
 def city_perks_feature(offers):
     available = [offer for offer in offers
                  if offer["claim_limit"] is None or offer["claimed"] < offer["claim_limit"]]
-    if len(available) == 1:
-        offer = available[0]
-        update = f'Live now · {html.escape(offer["name"])} · {city_perks_portal.headline(offer)}'
+    branded = next((offer for offer in offers if offer["partner_package"] == "premium"), None)
+    art = ""
+    intro = "Local partners · Exclusive offers"
+    description = ("Discover offers from Casey’s Diner and businesses around Unmatched. "
+                   "See what’s live and find out how to visit or book with our partners.")
+    if branded:
+        art = city_perks_portal.brand_art(branded, "city-perks-feature-art partner-feature-art")
+        intro = f'Partner spotlight · {html.escape(branded["name"])}'
+        if branded["brand_description"]:
+            description = html.escape(branded["brand_description"])
+        update = (f'Live now · {city_perks_portal.headline(branded)}'
+                  if branded in available else "All claims for this offer are currently taken")
     elif available:
-        update = f'{len(available):,} partner offers live now'
+        count = len(available)
+        update = f'{count:,} partner {"offer" if count == 1 else "offers"} live now'
     else:
         update = "Check back for the next partner offer"
-    return f'''<a class="city-perks-feature" href="/perks" aria-labelledby="city-perks-feature-title">
-      <div class="city-perks-feature-art" aria-hidden="true"></div>
+    premium_class = " city-perks-feature-premium" if art else ""
+    art = art or '<div class="city-perks-feature-art" aria-hidden="true"></div>'
+    return f'''<a class="city-perks-feature{premium_class}" href="/perks" aria-labelledby="city-perks-feature-title">
+      {art}
       <div class="city-perks-feature-copy">
-        <p class="city-perks-feature-intro">Local partners · Exclusive offers</p>
+        <p class="city-perks-feature-intro">{intro}</p>
         <h2 id="city-perks-feature-title">Explore City Perks</h2>
-        <p class="city-perks-feature-description">Discover offers from Casey’s Diner and businesses around Unmatched.
-          See what’s live, check how to claim an offer, and find out how to visit or book with our partners.</p>
+        <p class="city-perks-feature-description">{description}</p>
         <p class="city-perks-feature-live">{update}</p>
         <span class="city-perks-feature-cta">Browse City Perks <span aria-hidden="true">→</span></span>
       </div>
@@ -1250,13 +1264,26 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             if path == "/perks":
                 self.send_html(200, page("City Perks", city_perks_portal.directory(store.list(public=True))))
                 return
-            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png|flyer[.]svg|birdy[.]svg))?", path)
+            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png|flyer[.]svg|birdy[.]svg|brand[.]webp))?", path)
             offer = store.get(match[1]) if match else None
             action = match[2] if match else None
             if not offer or (offer["state"] != "live" and not (admin and action in ("qr.png", "flyer.svg", "birdy.svg"))):
                 self.send_html(404, page("City Perks", '<section class="card"><h1>This offer is unavailable</h1><a class="back" href="/perks">View City Perks</a></section>'))
                 return
             code = offer["code"]
+            if action == "brand.webp":
+                image = store.brand_image(code) if offer["partner_package"] == "premium" else None
+                if not image:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/webp")
+                self.send_header("Content-Length", str(len(image)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(image)
+                return
             if action == "start":
                 if not admin:
                     store.count_start(code)
@@ -1284,6 +1311,53 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                     store.count_visit(code, source)
                 self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer)),
                                self.perk_cookie(code) if not admin else None)
+
+        def save_perks_branding(self):
+            store = orders.city_perks
+            session = self.cookie_value("caseys_perks_admin")
+            if not store.verified_session(session):
+                self.send_error(403, "Open the City Perks owner dashboard from Discord.")
+                return
+            try:
+                content_type = self.headers.get("Content-Type", "")
+                length = int(self.headers.get("Content-Length", "0"))
+                if (not content_type.startswith("multipart/form-data;") or self.headers.get("Transfer-Encoding")
+                        or not 0 < length <= 4 * 1024 * 1024 + 16384):
+                    raise ValueError("Choose an image up to 4 MB and submit the website package form.")
+                self.connection.settimeout(10)
+                header = f"Content-Type: {content_type}\r\n\r\n".encode("ascii")
+                form = BytesParser(policy=policy.default).parsebytes(header + self.rfile.read(length))
+                fields, artwork = {}, None
+                for part in form.iter_parts():
+                    name = part.get_param("name", header="content-disposition")
+                    value = part.get_payload(decode=True) or b""
+                    if name == "art" and part.get_filename() and value:
+                        artwork = value
+                    elif name in ("code", "package", "description", "token", "remove_art"):
+                        fields[name] = value.decode("utf-8")
+                if not valid_form_token(session, fields.get("token", "")):
+                    self.send_error(403, "Refresh the City Perks owner dashboard before saving.")
+                    return
+                if artwork:
+                    if len(artwork) > 4 * 1024 * 1024:
+                        raise ValueError("Choose an image up to 4 MB.")
+                    try:
+                        with Image.open(BytesIO(artwork), formats=("JPEG", "PNG", "WEBP")) as image:
+                            if image.width * image.height > 20_000_000:
+                                raise ValueError("Choose an image smaller than 20 megapixels.")
+                            optimized = ImageOps.exif_transpose(image).convert("RGBA")
+                            optimized.thumbnail((1600, 1000), Image.Resampling.LANCZOS)
+                            with BytesIO() as output:
+                                optimized.save(output, format="WEBP", quality=88)
+                                artwork = output.getvalue()
+                    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+                        raise ValueError("Choose a readable JPG, PNG or WebP image.") from None
+                store.save_branding(fields.get("code", ""), fields.get("package", ""),
+                                    fields.get("description", ""), artwork, fields.get("remove_art") == "1")
+            except (ValueError, OSError) as exc:
+                self.perks_dashboard(session, str(exc), 400)
+            else:
+                self.redirect("/perks/manage")
 
         def change_perks(self, path, data):
             store = orders.city_perks
@@ -1952,8 +2026,8 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-            elif path == "/caseys-menu.jpg":
-                data = Path(__file__).with_name("caseys-menu.jpg").read_bytes()
+            elif path in ("/caseys-menu.jpg", "/tuning-bar-brand.jpg"):
+                data = Path(__file__).with_name(path[1:]).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/jpeg")
                 self.send_header("Content-Length", str(len(data)))
@@ -2003,6 +2077,9 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 return
             path, data = urlparse(self.path).path, {}
             try:
+                if path == "/perks/manage/branding":
+                    self.save_perks_branding()
+                    return
                 data = self.read_form()
                 if path.startswith("/perks/manage/"):
                     self.change_perks(path, data)

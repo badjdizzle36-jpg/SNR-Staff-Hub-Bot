@@ -12,29 +12,54 @@ def headline(offer):
     return f'£{amount:,} off {"your first order" if is_first else "a qualifying order"}'
 
 
-def partner_spotlight(offer):
-    if not offer["partner_service"]:
+def brand_art(offer, css_class):
+    if offer["partner_package"] != "premium":
         return ""
+    if offer["has_brand_art"]:
+        source = f'/perks/{offer["code"]}/brand.webp'
+        modifier = ""
+    elif offer["brand_preset"] == "tuning-bar":
+        source = "/tuning-bar-brand.jpg"
+        modifier = " tuning-bar-art"
+    else:
+        return ""
+    return f'<div class="{css_class}{modifier}" aria-hidden="true"><img src="{source}" alt=""></div>'
+
+
+def partner_spotlight(offer):
+    if offer["partner_package"] != "premium":
+        return ""
+    fields = [escape(offer["brand_description"])] if offer["brand_description"] else []
+    if offer["partner_service"]:
+        fields.append(f'<strong>{escape(offer["partner_service"])}</strong> · Postal {escape(offer["partner_postal"])}')
+    if offer["partner_contact"]:
+        fields.append(f'Book with {escape(offer["partner_contact"])} and mention <strong>CASEYS</strong>.')
+    details = "".join(f"<p>{field}</p>" for field in fields)
     return f'''<aside class="perk-spotlight">
-      <p class="label">Support our partner</p>
-      <h2>{escape(offer["name"])}</h2>
-      <p><strong>{escape(offer["partner_service"])}</strong> · Postal {escape(offer["partner_postal"])}</p>
-      <p>Book with {escape(offer["partner_contact"])} and mention <strong>CASEYS</strong>.</p>
+      <p class="label">Partner spotlight</p>
+      <h2>{escape(offer["name"])}</h2>{details}
     </aside>'''
 
 
 def campaign_card(offer):
-    return f'''<article class="perk-campaign">
-      <p class="label">{escape(offer["category"])}</p>
-      <h2>{escape(offer["name"])}</h2>
-      <p><strong>{headline(offer)}</strong></p>
-      <a class="back" href="/perks/{offer["code"]}">View offer</a>
-      {partner_spotlight(offer)}
+    name = escape(offer["name"])
+    if offer["partner_package"] != "premium":
+        return f'<article class="perk-campaign perk-standard"><h2>{name}</h2></article>'
+    art = brand_art(offer, "perk-brand-art")
+    description = escape(offer["brand_description"])
+    return f'''<article class="perk-campaign perk-branded">
+      {art}<div class="perk-brand-copy">
+        <p class="label">{escape(offer["category"])}</p>
+        <h2>{name}</h2>
+        {f"<p>{description}</p>" if description else ""}
+        <p><strong>{headline(offer)}</strong></p>
+        <a class="back" href="/perks/{offer["code"]}">View offer</a>
+      </div>
     </article>'''
 
 
 def directory(offers):
-    cards = "".join(campaign_card(offer) for offer in offers)
+    cards = "".join(campaign_card(offer) for offer in sorted(offers, key=lambda offer: offer["partner_package"] != "premium"))
     return f'''<section class="card perks">
       <h1>Casey’s City Perks</h1>
       <p>Offers from Casey’s Diner and local businesses in Unmatched.</p>
@@ -55,7 +80,9 @@ def offer_page(offer):
     if left is not None:
         availability = f'<p role="status">{left:,} claims available</p>' if left else '<p class="notice">All claims are currently taken.</p>'
     claim = f'<a class="back" href="/perks/{code}/start">Use offer</a>' if left != 0 else ""
+    art = brand_art(offer, "perk-brand-art")
     return f'''<section class="card perks">
+      {f'<div class="perk-brand-banner">{art}</div>' if art else ""}
       <p class="label">Casey’s City Perks · {escape(offer["category"])}</p>
       <h1>Casey’s × {escape(offer["name"])}</h1>
       <p class="perk-amount">{headline(offer)}</p>
@@ -131,6 +158,21 @@ def dashboard(offers, token, origin, message=""):
           <span role="status"></span></div>
           <details><summary>Birdy copy</summary><p><label>Free meal or discount announcement
           <textarea readonly>{escape(ad)}</textarea></label></p>{reciprocal_copy}</details>
+          <details><summary>Website package · {offer["partner_package"].capitalize()}</summary>
+          <form method="post" enctype="multipart/form-data" action="/perks/manage/branding">{hidden}
+            <input type="hidden" name="code" value="{code}">
+            <div class="perk-fields">
+              <label>Website package <select name="package">
+                <option value="standard" {"selected" if offer["partner_package"] == "standard" else ""}>Standard · Name in City Perks</option>
+                <option value="premium" {"selected" if offer["partner_package"] == "premium" else ""}>Premium · Artwork, services and offer</option>
+              </select></label>
+              <label>Premium artwork <input type="file" name="art" accept="image/jpeg,image/png,image/webp"></label>
+            </div>
+            <label>What the business offers <textarea name="description" maxlength="400">{escape(offer["brand_description"])}</textarea></label>
+            <label><input type="checkbox" name="remove_art" value="1"> Remove the current artwork</label>
+            <p>Use a JPG, PNG or WebP up to 4 MB. Premium uses your existing live campaign and booking details.</p>
+            <button type="submit">Save website package</button>
+          </form></details>
           <details><summary>Partner promotion and paid jobs</summary>
           <form method="post" action="/perks/manage/partner">{hidden}
             <input type="hidden" name="code" value="{code}">

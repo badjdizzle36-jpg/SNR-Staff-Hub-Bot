@@ -16,6 +16,9 @@ FIXED = "fixed"
 MAX_FREE_MEAL = 1000
 DEFAULT_CLAIMS = 10
 
+BRANDING_COLUMNS = """EXISTS(SELECT 1 FROM city_perks_brand_art a WHERE a.code=p.code) AS has_brand_art"""
+TUNING_BAR_DESCRIPTION = "Vehicle tuning, modifications and high-performance builds."
+
 CLAIMS_SQL = """SELECT COUNT(*) FROM web_delivery_orders
     WHERE discount_code={code} AND discount_amount>0 AND status NOT IN ('cancelled','wasted_journey')"""
 
@@ -98,9 +101,19 @@ class CityPerks:
                     ("partner_postal", "TEXT NOT NULL DEFAULT ''"),
                     ("partner_contact", "TEXT NOT NULL DEFAULT ''"),
                     ("partner_jobs", "INTEGER NOT NULL DEFAULT 0"),
+                    ("partner_package", "TEXT NOT NULL DEFAULT 'standard'"),
+                    ("brand_description", "TEXT NOT NULL DEFAULT ''"),
+                    ("brand_preset", "TEXT NOT NULL DEFAULT ''"),
                 ):
                     if column not in columns:
                         conn.execute(f"ALTER TABLE city_perks ADD COLUMN {column} {definition}")
+                conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_brand_art (
+                    code TEXT PRIMARY KEY REFERENCES city_perks(code) ON DELETE CASCADE, image BLOB NOT NULL)""")
+                if "partner_package" not in columns:
+                    conn.execute("""UPDATE city_perks SET name='Tuning Bar Mechanics', partner_package='premium',
+                        brand_description=?, brand_preset='tuning-bar'
+                        WHERE lower(trim(name)) IN ('tunin bar','tuning bar','tuning bar mechanics','tunin bar mechanics')""",
+                        (TUNING_BAR_DESCRIPTION,))
                 conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_free_claims (
                     order_id INTEGER PRIMARY KEY REFERENCES web_delivery_orders(id) ON DELETE CASCADE,
                     code TEXT NOT NULL REFERENCES city_perks(code))""")
@@ -119,16 +132,16 @@ class CityPerks:
 
     def get(self, code):
         with closing(self.db.connect()) as conn:
-            return conn.execute(f"""SELECT p.*, ({CLAIMS_SQL.format(code="p.code")}) AS claimed
+            return conn.execute(f"""SELECT p.*, {BRANDING_COLUMNS}, ({CLAIMS_SQL.format(code="p.code")}) AS claimed
                 FROM city_perks p WHERE p.code=?""", (code,)).fetchone()
 
     def list(self, public=False):
         with closing(self.db.connect()) as conn:
             if public:
-                return conn.execute(f"""SELECT p.*, ({CLAIMS_SQL.format(code="p.code")}) AS claimed
+                return conn.execute(f"""SELECT p.*, {BRANDING_COLUMNS}, ({CLAIMS_SQL.format(code="p.code")}) AS claimed
                     FROM city_perks p WHERE state='live' ORDER BY name""").fetchall()
             return conn.execute(f"""
-                SELECT p.*, ({CLAIMS_SQL.format(code="p.code")}) AS claimed,
+                SELECT p.*, {BRANDING_COLUMNS}, ({CLAIMS_SQL.format(code="p.code")}) AS claimed,
                   (SELECT COUNT(*) FROM city_perks_free_claims c JOIN web_delivery_orders o ON o.id=c.order_id
                    WHERE c.code=p.code AND o.status='paid') AS free_completed,
                   (SELECT COUNT(*) FROM web_delivery_orders o
@@ -217,6 +230,32 @@ class CityPerks:
             policy = use_policy({"first_order_only": first_order_only, "uses_per_customer": per_customer})
             cap = f"{total:,} total uses" if total is not None else "No campaign-wide cap"
             activity.record(conn, code, "edited", f"{policy} · {cap}")
+
+    def save_branding(self, code, package, description, image=None, remove_image=False):
+        code = campaign_code(code)
+        if package not in ("standard", "premium"):
+            raise ValueError("Choose Standard or Premium.")
+        description = " ".join(description.split())
+        if len(description) > 400:
+            raise ValueError("Keep the partner description to 400 characters or fewer.")
+        if image and remove_image:
+            raise ValueError("Choose either a replacement image or remove the current image.")
+        with closing(self.db.connect()) as conn, conn:
+            if not conn.execute("""UPDATE city_perks SET partner_package=?,brand_description=?,
+                brand_preset=CASE WHEN ? THEN '' ELSE brand_preset END WHERE code=?""",
+                (package, description, bool(image or remove_image), code)).rowcount:
+                raise ValueError("Campaign not found.")
+            if image:
+                conn.execute("""INSERT INTO city_perks_brand_art(code,image) VALUES(?,?)
+                    ON CONFLICT(code) DO UPDATE SET image=excluded.image""", (code, image))
+            elif remove_image:
+                conn.execute("DELETE FROM city_perks_brand_art WHERE code=?", (code,))
+            activity.record(conn, code, "partner", f"{package.title()} website package saved")
+
+    def brand_image(self, code):
+        with closing(self.db.connect()) as conn:
+            row = conn.execute("SELECT image FROM city_perks_brand_art WHERE code=?", (code,)).fetchone()
+        return row["image"] if row else None
 
     def save_partner_promo(self, code, service, postal, contact, jobs):
         code = campaign_code(code)

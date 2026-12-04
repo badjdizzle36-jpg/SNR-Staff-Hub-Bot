@@ -1198,3 +1198,37 @@ button, .back, .diner-auth form[action="/login"] button {
 .perk-spotlight p:last-child { margin-bottom: 0; }
 .perk-campaign textarea { display: block; width: 100%; min-height: 5.5rem; margin-top: .25rem; }
 .perk-checkout { margin-block: .6rem; }
+
+/* Premium partner artwork */
+.city-perks-feature-premium { background: #201c1b; border-color: #e5ac67; }
+.city-perks-feature-premium .city-perks-feature-intro { color: #ffd689; }
+.city-perks-feature-premium .city-perks-feature-cta { background: #ffd689; color: #302012; }
+.city-perks-feature-premium:hover .city-perks-feature-cta { background: #ffe7b5; }
+.partner-feature-art { background: none; overflow: hidden; }
+.partner-feature-art img,
+.perk-brand-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.partner-feature-art::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, #201c1b 2%, #201c1bd4 26%, #201c1b15 67%, transparent);
+}
+.tuning-bar-art img { object-position: 43% 55%; transform: scale(1.34); transform-origin: 42% 55%; }
+.perk-standard h2 { margin: 0; }
+.perk-branded { position: relative; isolation: isolate; overflow: hidden; min-height: 14rem; }
+.perk-brand-copy { position: relative; max-width: 26rem; }
+.perk-branded .perk-brand-art { position: absolute; z-index: -1; inset: 0 0 0 35%; overflow: hidden; }
+.perk-branded .perk-brand-art::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, #263c3a, #263c3abf 35%, transparent);
+}
+.perk-brand-banner { height: clamp(12rem, 36vw, 21rem); border-radius: .9rem; overflow: hidden; margin-bottom: 1rem; }
+.perk-brand-banner .perk-brand-art { height: 100%; }
+.perk-brand-banner .tuning-bar-art img { object-position: 44% 60%; }
+.perk-campaign input[type="checkbox"] { display: inline; width: auto; margin: 0 .3rem 0 0; }
+@media (max-width: 39rem) {
+  .partner-feature-art::after {
+    background: linear-gradient(0deg, #201c1b 0%, #201c1b25 44%, transparent 65%);
+  }
+  .perk-branded:has(.perk-brand-art) { padding-top: 7.8rem; }
+  .perk-branded .perk-brand-art { inset: 0 0 auto; height: 9rem; }
+  .perk-branded .perk-brand-art::after { background: linear-gradient(0deg, #263c3a, transparent 65%); }
+}
