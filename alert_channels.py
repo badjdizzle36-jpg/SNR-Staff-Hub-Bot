@@ -14,6 +14,7 @@ CHANNEL_TYPES = {
     "customer_help": "Customer Help",
     "reward_requests": "Reward Requests",
     "reviews_issues": "Reviews & Problems",
+    "city_perks": "City Perks Activity",
 }
 
 

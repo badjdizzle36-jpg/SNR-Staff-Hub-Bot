@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import diner_pass
+from city_perks_activity import ACTIVITY_LABELS, ActivityQueue
 from city_perks_discord import CityPerksView, summary as city_perks_summary
 from crew import MODES as CREW_MODES
 from daily_bonus import DAYS as BONUS_DAYS, requirement as bonus_requirement, reward_label as bonus_label
@@ -139,12 +140,16 @@ async def require_owner(interaction: discord.Interaction) -> bool:
     return False
 
 
+def city_perks_guild_id() -> int:
+    if GUILD_ID:
+        return GUILD_ID
+    with closing(db.connect()) as conn:
+        config = conn.execute("SELECT guild_id FROM web_delivery_settings WHERE id=1").fetchone()
+    return int(config["guild_id"]) if config else 0
+
+
 async def require_city_perks_owner(interaction: discord.Interaction) -> bool:
-    guild_id = GUILD_ID
-    if not guild_id:
-        with closing(db.connect()) as conn:
-            config = conn.execute("SELECT guild_id FROM web_delivery_settings WHERE id=1").fetchone()
-        guild_id = int(config["guild_id"]) if config else 0
+    guild_id = city_perks_guild_id()
     if not guild_id or interaction.guild_id != guild_id:
         await send_ephemeral(interaction, "Open City Perks in the configured Casey’s Diner server.")
         return False
@@ -195,7 +200,7 @@ async def routed_alert_channel(row, alert_type):
     return channel
 
 
-def can_post_reward(channel, guild_id):
+def can_post_private_alert(channel, guild_id):
     if not isinstance(channel, discord.TextChannel) or str(channel.guild.id) != guild_id:
         return False
     member = channel.guild.me
@@ -216,7 +221,7 @@ async def reward_alert_channels(row):
             channel for channel in guild.text_channels
             if channel.name.strip(" -_🎁️").casefold() in {
                 "reward-requests", "caseys-reward-requests", "snr-reward-requests"
-            } and can_post_reward(channel, guild_id)
+            } and can_post_private_alert(channel, guild_id)
         ]
     automatic = str(named[0].id) if len(named) == 1 else None
     for channel_id in dict.fromkeys((configured, automatic, row["channel_id"])):
@@ -227,7 +232,7 @@ async def reward_alert_channels(row):
         except (discord.Forbidden, discord.NotFound):
             logging.warning("Cannot access Discord reward channel %s", channel_id)
             continue
-        if can_post_reward(channel, guild_id):
+        if can_post_private_alert(channel, guild_id):
             yield channel
 
 
@@ -252,7 +257,12 @@ async def send_reward_alert(row):
 def channel_setup_text(guild_id):
     lines = []
     for row in alert_channels.status(guild_id):
-        destination = f"<#{row['channel_id']}>" if row["channel_id"] else "Not assigned — using existing fallback"
+        if row["channel_id"]:
+            destination = f"<#{row['channel_id']}>"
+        elif row["alert_type"] == "city_perks":
+            destination = "Auto-detects a private partnered-buisness channel"
+        else:
+            destination = "Not assigned — using existing fallback"
         lines.append(f"• **{row['label']}** → {destination}")
     return ("📂 **CASEY’S DINER CHANNEL ROUTING**\n"
             "Run this screen inside the destination channel, then tap what belongs there. "
@@ -267,14 +277,15 @@ class ChannelSetupView(discord.ui.View):
             "announcements": "📣",
             "new_accounts": "👤", "active_orders": "🚗", "completed_orders": "✅",
             "raffle_requests": "🎟️", "customer_help": "💬",
-            "reward_requests": "🎁", "reviews_issues": "⭐",
+            "reward_requests": "🎁", "reviews_issues": "⭐", "city_perks": "🏦",
         }
         for index, (alert_type, label) in enumerate((kind, label) for kind, label in CHANNEL_TYPES.items() if kind in icons):
             button = discord.ui.Button(label=label, emoji=icons[alert_type],
                                        style=discord.ButtonStyle.primary, row=index // 4)
 
             async def callback(interaction, chosen=alert_type, chosen_label=label):
-                if not await require_owner(interaction):
+                check_owner = require_city_perks_owner if chosen == "city_perks" else require_owner
+                if not await check_owner(interaction):
                     return
                 channel = interaction.channel
                 if not isinstance(channel, discord.TextChannel):
@@ -3563,6 +3574,47 @@ async def show_account_requests(interaction):
 
 
 
+def city_perks_default_channel(guild):
+    names = {"partnered-buisness", "partnered-business"}
+    matches = [channel for channel in guild.text_channels
+               if channel.name.casefold().lstrip("🏦\ufe0f- ") in names]
+    return matches[0] if len(matches) == 1 else None
+
+
+async def send_city_perks_activity(channel, queue):
+    events = queue.pending()
+    if not events:
+        return
+    embed = branded_embed(title="🏦 City Perks activity", colour=discord.Colour.gold())
+    for event in events:
+        label = ACTIVITY_LABELS[event["kind"]]
+        partner = discord.utils.escape_markdown(event["name"])
+        details = event["details"] or f'{event["quantity"]:,} · window ended <t:{event["available_at"]}:R>'
+        embed.add_field(name=f'{label} · {event["code"]}', value=f'**{partner}**\n{details}', inline=False)
+    embed.set_footer(text="City Perks · QR opens and taps are anonymous and grouped by two-minute windows")
+    await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+    queue.delivered(events)
+
+
+@tasks.loop(seconds=20)
+async def notify_city_perks_activity():
+    if not bot.is_ready():
+        return
+    guild_id = city_perks_guild_id()
+    guild = bot.get_guild(guild_id) if guild_id else None
+    if guild is None:
+        return
+    try:
+        if alert_channels.channel_id("city_perks", guild_id):
+            channel = await routed_alert_channel({"guild_id": guild_id}, "city_perks")
+        else:
+            channel = city_perks_default_channel(guild)
+        if can_post_private_alert(channel, str(guild_id)):
+            await send_city_perks_activity(channel, ActivityQueue(db))
+    except Exception:
+        logging.exception("City Perks activity could not be sent and will retry")
+
+
 @tasks.loop(seconds=10)
 async def notify_delivery_orders():
     if not bot.is_ready():
@@ -3798,6 +3850,8 @@ async def on_ready() -> None:
             logging.exception("Could not recover missed New Staff joins for server %s", guild.id)
     if not notify_delivery_orders.is_running():
         notify_delivery_orders.start()
+    if not notify_city_perks_activity.is_running():
+        notify_city_perks_activity.start()
     if not notify_late_orders.is_running():
         notify_late_orders.start()
     if not notify_customer_reviews.is_running():

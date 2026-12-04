@@ -1253,10 +1253,12 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 return
             code = offer["code"]
             if action == "start":
+                if not admin:
+                    store.count_start(code)
                 self.redirect("/account#order" if self.owner() else "/login",
                               f"caseys_perk={code}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax")
             elif action in ("qr.png", "flyer.svg"):
-                url = f"{WEBSITE_URL}/perks/{code}"
+                url = f"{WEBSITE_URL}/perks/{code}?from=qr"
                 if action == "flyer.svg":
                     image, content_type = flyer(offer, url), "image/svg+xml"
                 else:
@@ -1273,7 +1275,8 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 self.wfile.write(image)
             else:
                 if not admin:
-                    store.count_visit(code)
+                    source = "qr" if parse_qs(query).get("from") == ["qr"] else "offer"
+                    store.count_visit(code, source)
                 self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer)))
 
         def change_perks(self, path, data):

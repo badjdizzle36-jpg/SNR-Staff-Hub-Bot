@@ -11,6 +11,7 @@ from crew import CrewStore
 
 from snr_core import DEALS, normalize_name, utc_now
 from city_perks import CityPerks, PREFIX, check_discount
+import city_perks_activity as perks_activity
 from staff_shifts import StaffShifts
 
 NO_STAFF_MESSAGE = "No staff are currently clocked in. Pickup and delivery are temporarily unavailable."
@@ -673,6 +674,8 @@ class DeliveryStore:
             if free_meal:
                 conn.execute("INSERT INTO city_perks_free_claims(order_id,code) VALUES(?,?)",
                              (cursor.lastrowid, entered_code))
+            if partner_discount:
+                perks_activity.record_order(conn, entered_code, "claimed", cursor.lastrowid, discount_amount, total)
             self.daily_bonus.reserve(conn, cursor.lastrowid, key, fulfillment_type, subtotal,
                                      total - delivery_fee, items, bonus_offer)
             if voucher_code:
@@ -1138,6 +1141,7 @@ class DeliveryStore:
                 conn.execute("""UPDATE customer_vouchers SET status='active',order_id=NULL
                     WHERE voucher_code=? AND status='reserved' AND source LIKE 'daily_bonus:%'""",
                     (row["voucher_code"],))
+            self._record_perk_order(conn, row, "wasted")
             self.audit(conn, "web_delivery_wasted_journey",
                        f"order={order_id};fee={cursor.lastrowid};amount=500", str(staff_id), staff_name)
             fee = conn.execute("SELECT * FROM delivery_fees WHERE id=?", (cursor.lastrowid,)).fetchone()
@@ -1236,6 +1240,7 @@ class DeliveryStore:
                 if row["voucher_code"]:
                     conn.execute("""UPDATE customer_vouchers SET status='active',order_id=NULL
                         WHERE voucher_code=? AND status='reserved'""", (row["voucher_code"],))
+                self._record_perk_order(conn, row, "cancelled")
                 self.audit(conn, "web_delivery_cancelled", f"order={order_id}", str(staff_id), staff_name)
             return self.get(order_id), []
         with self.db.connect() as conn:
@@ -1314,6 +1319,14 @@ class DeliveryStore:
                 award_loyalty=index != free_unit))
         return results
 
+    @staticmethod
+    def _record_perk_order(conn, row, kind):
+        code = row["discount_code"]
+        if code and code.startswith(PREFIX) and conn.execute(
+            "SELECT 1 FROM city_perks WHERE code=?", (code,)
+        ).fetchone():
+            perks_activity.record_order(conn, code, kind, row["id"], row["discount_amount"], row["price"])
+
     def _finish_paid(self, conn, order, staff_id, staff_name, results):
         order_id = order["id"]
         transaction_ids = ",".join(result["transaction_id"] for result in results)
@@ -1340,6 +1353,8 @@ class DeliveryStore:
                 (now, str(staff_id), staff_name, order["voucher_code"]))
         self.daily_bonus.issue_credit(conn, order, now)
         self.crew.complete(conn, order, self.items(order))
+        self._record_perk_order(conn, order, "completed")
+        perks_activity.record_paid_return(conn, order)
         self.audit(conn, "web_delivery_paid", f"order={order_id};transactions={transaction_ids}",
                    str(staff_id), staff_name)
         return dict(conn.execute("SELECT * FROM web_delivery_orders WHERE id=?", (order_id,)).fetchone())

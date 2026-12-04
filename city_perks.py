@@ -6,6 +6,8 @@ import time
 
 from contextlib import closing
 
+import city_perks_activity as activity
+
 CATEGORIES = ("Mechanic", "Pawn Shop", "Nightclub", "Other")
 STATES = ("draft", "live", "paused", "archived")
 PREFIX = "CP-"
@@ -16,7 +18,7 @@ DEFAULT_CLAIMS = 10
 
 CLAIMS_SQL = """SELECT COUNT(*) FROM city_perks_free_claims c
     JOIN web_delivery_orders o ON o.id=c.order_id
-    WHERE c.code={code} AND o.status<>'cancelled'"""
+    WHERE c.code={code} AND o.status NOT IN ('cancelled','wasted_journey')"""
 
 
 def campaign_code(value):
@@ -79,6 +81,7 @@ class CityPerks:
                 conn.execute("CREATE INDEX IF NOT EXISTS city_perks_claim_code ON city_perks_free_claims(code)")
                 conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_access (
                     digest TEXT PRIMARY KEY, actor TEXT NOT NULL, kind TEXT NOT NULL, expires INTEGER NOT NULL)""")
+                activity.initialize(conn)
 
     def get(self, code):
         with closing(self.db.connect()) as conn:
@@ -146,6 +149,9 @@ class CityPerks:
                     WHERE code=? AND kind=?
                 """, (name, category, amount, minimum, claim_limit, code, kind)).rowcount:
                     raise ValueError("Campaign not found for this offer type. Use its matching edit form.")
+            terms = (f"One meal up to £{amount:,} · {claim_limit:,} claims" if kind == FREE_MEAL
+                     else f"£{amount:,} off · £{minimum:,} food minimum")
+            activity.record(conn, code, "created" if create else "edited", terms)
         return code
 
     def save_partner_promo(self, code, service, postal, contact, jobs):
@@ -165,6 +171,8 @@ class CityPerks:
             if not conn.execute("""UPDATE city_perks SET partner_service=?,partner_postal=?,
                 partner_contact=?,partner_jobs=? WHERE code=?""", (service, postal, contact, jobs, code)).rowcount:
                 raise ValueError("Campaign not found.")
+            activity.record(conn, code, "partner",
+                            f"{'Partner listing updated' if service else 'Partner listing hidden'} · {jobs:,} confirmed jobs")
 
     def set_state(self, code, state):
         code = campaign_code(code)
@@ -173,10 +181,17 @@ class CityPerks:
         with closing(self.db.connect()) as conn, conn:
             if not conn.execute("UPDATE city_perks SET state=? WHERE code=?", (state, code)).rowcount:
                 raise ValueError("Campaign not found.")
+            activity.record(conn, code, "visibility", state.capitalize())
 
-    def count_visit(self, code):
+    def count_visit(self, code, source="offer"):
         with closing(self.db.connect()) as conn, conn:
-            conn.execute("UPDATE city_perks SET visits=visits+1 WHERE code=? AND state='live'", (code,))
+            if conn.execute("UPDATE city_perks SET visits=visits+1 WHERE code=? AND state='live'", (code,)).rowcount:
+                activity.record_open(conn, code, source)
+
+    def count_start(self, code):
+        with closing(self.db.connect()) as conn, conn:
+            if conn.execute("SELECT 1 FROM city_perks WHERE code=? AND state='live'", (code,)).fetchone():
+                activity.record_open(conn, code, "start")
 
     @staticmethod
     def digest(token):
