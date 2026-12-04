@@ -91,12 +91,12 @@ class CityPerks:
         if not offer:
             return None, ""
         if offer["state"] != "live":
-            return None, "This City Perks offer is no longer available."
+            return offer, "This City Perks offer is no longer available."
         with closing(self.db.connect()) as conn:
             if not is_first_order(conn, customer):
-                return None, "This City Perks offer is for your first Casey’s order. You can still order at the usual price."
+                return offer, "This code is for your first Casey’s order. Remove it to order at the usual price."
         if offer["kind"] == FREE_MEAL and offer["claimed"] >= offer["claim_limit"]:
-            return None, "All free meal claims for this partner are currently taken."
+            return offer, "All free meal claims for this partner are currently taken. Remove the code to continue."
         return offer, ""
 
     def get(self, code):

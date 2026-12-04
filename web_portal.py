@@ -455,7 +455,8 @@ def pickup_bay_status(order, token):
 
 
 def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
-                     services: CustomerServices, form_token: str, rows=None, offer=None, partner_offer=None) -> str:
+                     services: CustomerServices, form_token: str, rows=None, offer=None, partner_offer=None,
+                     partner_message="") -> str:
     discount_value = partner_offer["code"] if partner_offer else ""
     partner_notice = ""
     if partner_offer:
@@ -463,12 +464,17 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
         minimum = partner_offer["minimum"]
         terms = ('The highest-priced eligible meal is free. Delivery and extra meals are charged normally.'
                  if kind == FREE_MEAL else f'Applies to a food subtotal of £{minimum:,} or more.')
+        if partner_message:
+            feedback = f'<strong>Code saved · discount unavailable</strong><br>{html.escape(partner_message)}'
+        else:
+            feedback = f'<strong>City Perks code {discount_value} added</strong><br>{city_perks_portal.headline(partner_offer)}. {terms}'
         partner_notice = (
-            f'<div class="notice perk-checkout" data-perk-code="{discount_value}" data-perk-kind="{kind}" '
-            f'data-perk-cap="{partner_offer["amount"]}" data-perk-minimum="{minimum}">'
-            f'<strong>City Perks code {discount_value} added</strong><br>'
-            f'{city_perks_portal.headline(partner_offer)}. {terms} Clear the code to order without this offer.</div>'
+            f'<div id="perk-code-status" class="notice perk-checkout" role="status" data-perk-code="{discount_value}" '
+            f'data-perk-kind="{kind}" data-perk-cap="{partner_offer["amount"]}" data-perk-minimum="{minimum}" '
+            f'data-perk-eligible="{str(not partner_message).lower()}">'
+            f'{feedback}<br><button type="button" class="secondary" data-clear-perk>Remove code</button></div>'
         )
+    discount_description = ' aria-describedby="perk-code-status"' if partner_notice else ""
     if rows is None:
         rows = orders.summary(customer["customer_key"])
     service = orders.service_mode()
@@ -609,7 +615,7 @@ def delivery_section(customer: dict, orders: DeliveryStore, shifts: StaffShifts,
                   <input type="checkbox" id="use-diner-pass" name="use_diner_pass" value="{pass_state["stamps"]}">
                   <span><strong>Add my Diner Pass reward</strong><small>{html.escape(pass_reward.contents)}</small></span>
                 </label>'''
-            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br><small id="perk-discount-preview" hidden></small><span id="delivery-total-label">Total before discounts:</span> <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div>{partner_notice}<input name="discount_code" value="{discount_value}" maxlength="20" autocomplete="off" placeholder="Discount code (optional)" aria-label="Discount code">{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
+            order_form = (availability if service["mode"] == "closed" else f'''<p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p><div class="staff-online">{availability}{birthday_notice}</div><div id="reorder-message" class="notice reorder-message" role="status"></div><form class="delivery-form" method="post" action="/order" data-delivery-fee="{delivery_fee}"><input type="hidden" name="order_request_key" value="{html.escape(form_token, quote=True)}"><label><strong>How would you like your order?</strong><select id="fulfillment-type" name="fulfillment_type" required>{mode_options}</select></label>{vehicle_bay_picker()}<div class="deal-list">{choices}</div><div id="order-bonus">{bonus_checkout(offer) if offer else ""}</div>{pass_checkout}<div class="subtotal" aria-live="polite">Food subtotal: <span id="delivery-subtotal">£0</span><br><small id="order-fee-label">Membership delivery: {fee_text}</small><br><small id="perk-discount-preview" hidden></small><span id="delivery-total-label">Total before discounts:</span> <span id="delivery-total">£{delivery_fee if delivery_open else 0:,}</span></div><input name="discount_code" value="{discount_value}" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Discount code (optional)" aria-label="Discount code"{discount_description}>{partner_notice}{voucher_select}<textarea name="notes" maxlength="200" placeholder="Optional order notes — meeting point, no ice, call when nearby…" aria-label="Optional order notes"></textarea><div class="location-row"><input id="delivery-location" name="postal" minlength="2" maxlength="80" autocomplete="street-address" placeholder="Required postal or delivery location" aria-label="Postal or delivery location" {"required" if delivery_open else "hidden"}><button type="submit">Place Order</button></div><p class="muted">Pickup is always free. Delivery uses your membership price. Choose up to 10 of each deal (20 deals total). Rewards are added only after staff confirm payment.</p></form><script src="/delivery.js" defer></script>''')
         else:
             order_form = f'<div class="deal-list">{choices}</div><div class="notice">Online delivery is being set up. Please contact Casey’s Diner for now.</div>'
     return f'''<section class="app-page delivery" id="delivery"><h2 class="app-page-title">🍔 Click &amp; Collect or Delivery</h2><div class="drawer-body"><p class="muted">Choose your meals and quantities, then collect from Casey’s Diner or have them delivered.</p>{order_form}<details class="compact-info" id="previous-orders"><summary>Previous orders</summary><div class="history">{recent or '<p class="muted">No orders yet.</p>'}</div></details></div></section>'''
@@ -919,7 +925,6 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
                   accounts: Accounts, raffles: RaffleStore, services: CustomerServices,
                   claim_token: str, order_token: str, security_token: str, raffle_token: str,
                   service_token: str, groups=None, group_token="", partner_offer=None, partner_message="") -> str:
-    perk_status = f'<p class="notice" role="status">{html.escape(partner_message)}</p>' if partner_message else ""
     perks_link = '<a class="back secondary" href="/perks">Explore City Perks</a>' if orders.city_perks.list(public=True) else ""
     recent = "".join(f'<div class="sale"><div><strong>{html.escape(str(s["deal_name"]))}</strong><br><small>{_sale_date(s["created_at"])}</small></div><span>+{int(s["loyalty_points"])} point(s)</span></div>' for s in customer.get("recent_sales", [])) or '<div class="notice">No recent visits to show.</div>'
     recovery = '' if accounts.has_security(customer['customer_key']) else f'''<section class="notice"><strong>Protect your password recovery</strong><p>This older account needs a memorable question. Set it now so you can reset your own password later.</p><form method="post" action="/set-security"><input type="hidden" name="security_request_key" value="{html.escape(security_token, quote=True)}"><select name="security_question" required><option value="" disabled selected>Choose a memorable question</option>{question_options()}</select><input type="password" name="security_answer" minlength="3" maxlength="80" autocomplete="off" placeholder="Your memorable answer" required><button type="submit">Save Memorable Answer</button></form></section>'''
@@ -1044,12 +1049,12 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
         <div class="quick-actions"><button type="button" class="quick-action" data-tab-target="order" data-order-history>My orders</button><button type="button" class="quick-action" data-tab-target="visits">My visits</button></div>
         {help_centre}
       </div>
-      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order">{christmas_tab_banner("order", christmas)}{perk_status}<details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
+      <div class="app-view" data-app-view="order" id="panel-order" role="tabpanel" aria-labelledby="tab-order">{christmas_tab_banner("order", christmas)}<details class="app-page friends-panel" id="friends-panel" {"open" if groups else ""}>
         <summary>Order With Friends</summary>
         <p class="staff-off-duty notice" role="status">{NO_STAFF_MESSAGE}</p>
         <p>Invite Casey’s accounts and place one order for the table.</p>
         <div id="friends-content">{group_html}</div>
-      </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows, offer, partner_offer)}</div>
+      </details>{delivery_section(customer, orders, shifts, services, order_token, order_rows, offer, partner_offer, partner_message)}</div>
       <div class="app-view" data-app-view="raffle" id="panel-raffle" role="tabpanel" aria-labelledby="tab-raffle">{christmas_tab_banner("raffle", christmas)}{raffle_section(customer, raffles, raffle_token)}</div>
       <div class="app-view" data-app-view="rewards" id="panel-rewards" role="tabpanel" aria-labelledby="tab-rewards">{christmas_tab_banner("rewards", christmas)}
         <section class="rewards-hub" aria-labelledby="rewards-title">
@@ -1364,7 +1369,9 @@ const pounds = amount => "\\u00a3" + amount.toLocaleString("en-GB");
 const currentFee = () => mode?.value === "delivery" ? fee : 0;
 const total = () => {
   let subtotal = 0, eligibleMeal = 0;
-  const applyPerk = perk && code?.value.trim().toUpperCase() === perk.dataset.perkCode && mode?.value !== "instore";
+  const codeMatches = perk && code?.value.trim().toUpperCase() === perk.dataset.perkCode;
+  if (perk) perk.hidden = !codeMatches;
+  const applyPerk = codeMatches && perk.dataset.perkEligible === "true" && mode?.value !== "instore";
   const cap = Number(perk?.dataset.perkCap || 0);
   q.forEach(input => {
     const quantity = Number.parseInt(input.value, 10) || 0;
@@ -1393,6 +1400,11 @@ const syncMode = () => {
 };
 q.forEach(x => x.addEventListener("input", total));
 code?.addEventListener("input", total);
+perk?.querySelector("[data-clear-perk]")?.addEventListener("click", () => {
+  code.value = "";
+  code.focus();
+  total();
+});
 mode?.addEventListener("change", syncMode);
 syncMode();
 const bays = f?.querySelector(".bay-picker");
