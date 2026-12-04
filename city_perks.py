@@ -1,5 +1,6 @@
 """Partner campaign settings, checkout validation and owner web access."""
 import hashlib
+import hmac
 import re
 import secrets
 import time
@@ -15,6 +16,8 @@ FREE_MEAL = "free_meal"
 FIXED = "fixed"
 MAX_FREE_MEAL = 1000
 DEFAULT_CLAIMS = 10
+FLYER_ONLY_CODE = "CP-TUNIN"
+FLYER_REQUIRED = "Scan the QR code on a Tuning Bar flyer to unlock this offer."
 
 BRANDING_COLUMNS = """EXISTS(SELECT 1 FROM city_perks_brand_art a WHERE a.code=p.code) AS has_brand_art"""
 TUNING_BAR_DESCRIPTION = "Vehicle tuning, modifications and high-performance builds."
@@ -60,10 +63,25 @@ def usage_error(conn, offer, customer):
     return ""
 
 
-def check_discount(conn, code, customer, subtotal, fulfillment, items, group_items):
+def flyer_access_valid(conn, code, proof):
+    if code != FLYER_ONLY_CODE:
+        return True
+    if not re.fullmatch(r"[0-9a-f]{64}", proof):
+        return False
+    row = conn.execute("SELECT token FROM city_perks_flyer_keys WHERE code=?", (code,)).fetchone()
+    return bool(row and hmac.compare_digest(proof, flyer_access_proof(row["token"], code)))
+
+
+def flyer_access_proof(token, code):
+    return hmac.new(token.encode(), f"flyer-access:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def check_discount(conn, code, customer, subtotal, fulfillment, items, group_items, *, flyer_proof=""):
     offer = conn.execute("SELECT * FROM city_perks WHERE code=? AND state='live'", (code,)).fetchone()
     if not offer:
         raise ValueError("That City Perks offer is currently unavailable. Remove the code to order without it.")
+    if not flyer_access_valid(conn, code, flyer_proof):
+        raise ValueError(FLYER_REQUIRED)
     if fulfillment not in ("pickup", "delivery") or group_items is not None:
         raise ValueError("City Perks applies to individual pickup and delivery orders.")
     error = usage_error(conn, offer, customer)
@@ -120,7 +138,26 @@ class CityPerks:
                 conn.execute("CREATE INDEX IF NOT EXISTS city_perks_claim_code ON city_perks_free_claims(code)")
                 conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_access (
                     digest TEXT PRIMARY KEY, actor TEXT NOT NULL, kind TEXT NOT NULL, expires INTEGER NOT NULL)""")
+                conn.execute("""CREATE TABLE IF NOT EXISTS city_perks_flyer_keys (
+                    code TEXT PRIMARY KEY REFERENCES city_perks(code), token TEXT NOT NULL)""")
                 activity.initialize(conn)
+
+    def flyer_key(self, code):
+        with closing(self.db.connect()) as conn, conn:
+            conn.execute("INSERT OR IGNORE INTO city_perks_flyer_keys(code, token) VALUES (?, ?)",
+                         (code, secrets.token_urlsafe(24)))
+            return conn.execute("SELECT token FROM city_perks_flyer_keys WHERE code=?", (code,)).fetchone()["token"]
+
+    def scan_flyer(self, code, token):
+        if code != FLYER_ONLY_CODE or not re.fullmatch(r"[A-Za-z0-9_-]{32}", token):
+            return ""
+        with closing(self.db.connect()) as conn:
+            row = conn.execute("SELECT token FROM city_perks_flyer_keys WHERE code=?", (code,)).fetchone()
+        return flyer_access_proof(token, code) if row and hmac.compare_digest(token, row["token"]) else ""
+
+    def flyer_unlocked(self, code, proof):
+        with closing(self.db.connect()) as conn:
+            return flyer_access_valid(conn, code, proof)
 
     def customer_offer(self, offer, customer):
         if not offer:
@@ -295,6 +332,10 @@ class CityPerks:
         with closing(self.db.connect()) as conn, conn:
             if conn.execute("SELECT 1 FROM city_perks WHERE code=? AND state='live'", (code,)).fetchone():
                 activity.record_open(conn, code, "start")
+
+    def count_flyer_scan(self, code):
+        with closing(self.db.connect()) as conn, conn:
+            activity.record_open(conn, code, "qr")
 
     @staticmethod
     def digest(token):

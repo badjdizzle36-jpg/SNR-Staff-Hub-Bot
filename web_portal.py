@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 import qrcode
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from city_perks import FIXED, FREE_MEAL, campaign_code
+from city_perks import FIXED, FLYER_ONLY_CODE, FREE_MEAL, campaign_code
 from city_perks_flyer import flyer
 import city_perks_portal
 import diner_pass
@@ -1180,6 +1180,7 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             self.send_response(303)
             self.send_header("Location", location)
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
             if cookie is not None:
                 self.send_header("Set-Cookie", cookie)
             self.end_headers()
@@ -1191,9 +1192,14 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
         def requested_perk(self, explicit: str = ""):
             raw = explicit or self.cookie_value("caseys_perk")
             try:
-                return orders.city_perks.get(campaign_code(raw)) if raw else None
+                code = campaign_code(raw)
             except ValueError:
                 return None
+            return orders.city_perks.get(code) if self.can_use_perk(code) else None
+
+        def can_use_perk(self, code):
+            return code != FLYER_ONLY_CODE or orders.city_perks.flyer_unlocked(
+                code, self.cookie_value("caseys_flyer_access"))
 
         @staticmethod
         def perk_cookie(code: str) -> str:
@@ -1264,13 +1270,25 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             if path == "/perks":
                 self.send_html(200, page("City Perks", city_perks_portal.directory(store.list(public=True))))
                 return
-            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png|flyer[.]svg|birdy[.]svg|brand[.]webp))?", path)
+            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|scan|qr[.]png|flyer[.]svg|birdy[.]svg|brand[.]webp))?", path)
             offer = store.get(match[1]) if match else None
             action = match[2] if match else None
             if not offer or (offer["state"] != "live" and not (admin and action in ("qr.png", "flyer.svg", "birdy.svg"))):
                 self.send_html(404, page("City Perks", '<section class="card"><h1>This offer is unavailable</h1><a class="back" href="/perks">View City Perks</a></section>'))
                 return
             code = offer["code"]
+            flyer_only = code == FLYER_ONLY_CODE
+            public_offer = f"/perks/{code}"
+            if action == "scan":
+                proof = store.scan_flyer(code, parse_qs(query).get("key", [""])[0])
+                if proof:
+                    if not admin:
+                        store.count_flyer_scan(code)
+                    self.redirect(public_offer,
+                                  f"caseys_flyer_access={proof}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax")
+                else:
+                    self.redirect(public_offer)
+                return
             if action == "brand.webp":
                 image = store.brand_image(code) if offer["partner_package"] == "premium" else None
                 if not image:
@@ -1285,12 +1303,20 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 self.wfile.write(image)
                 return
             if action == "start":
+                if not self.can_use_perk(code):
+                    self.redirect(public_offer)
+                    return
                 if not admin:
                     store.count_start(code)
                 location = perk_url("/account", code, "#order") if self.owner() else perk_url("/login", code)
                 self.redirect(location, self.perk_cookie(code))
             elif action in ("qr.png", "flyer.svg", "birdy.svg"):
-                url = f"{WEBSITE_URL}/perks/{code}?from=qr"
+                url = f"{WEBSITE_URL}{public_offer}?from=qr"
+                if flyer_only and action != "birdy.svg":
+                    if not admin:
+                        self.send_error(403, "Flyer downloads are available in the City Perks owner dashboard.")
+                        return
+                    url = f"{WEBSITE_URL}{public_offer}/scan?key={store.flyer_key(code)}"
                 if action in ("flyer.svg", "birdy.svg"):
                     image, content_type = flyer(offer, url, landscape=action == "birdy.svg"), "image/svg+xml"
                 else:
@@ -1307,10 +1333,11 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 self.wfile.write(image)
             else:
                 if not admin:
-                    source = "qr" if parse_qs(query).get("from") == ["qr"] else "offer"
+                    source = "qr" if not flyer_only and parse_qs(query).get("from") == ["qr"] else "offer"
                     store.count_visit(code, source)
-                self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer)),
-                               self.perk_cookie(code) if not admin else None)
+                unlocked = self.can_use_perk(code)
+                self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer, unlocked=unlocked)),
+                               self.perk_cookie(code) if not admin and unlocked else None)
 
         def save_perks_branding(self):
             store = orders.city_perks
@@ -2174,7 +2201,7 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                         owner, quantities, data.get("postal", ""), key, data.get("notes", ""),
                         data.get("discount_code", ""), fulfillment_type, data.get("voucher_code", ""),
                         diner_pass_reward=data.get("use_diner_pass", ""), bonus_offer=data.get("bonus_offer", ""),
-                        pickup_bay=data.get("pickup_bay", ""))
+                        pickup_bay=data.get("pickup_bay", ""), flyer_proof=self.cookie_value("caseys_flyer_access"))
                     if fulfillment_type == "instore":
                         self.redirect("/account#order")
                         return

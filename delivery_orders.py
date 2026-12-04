@@ -10,7 +10,7 @@ from daily_bonus import DailyBonus
 from crew import CrewStore
 
 from snr_core import DEALS, normalize_name, utc_now
-from city_perks import CityPerks, PREFIX, check_discount
+from city_perks import CityPerks, FLYER_ONLY_CODE, PREFIX, check_discount
 import city_perks_activity as perks_activity
 from staff_shifts import StaffShifts
 
@@ -503,7 +503,8 @@ class DeliveryStore:
 
     def create_cart_authenticated(self, customer_key, quantities, postal, request_key, notes="",
                                   discount_code="", fulfillment_type="delivery", voucher_code="",
-                                  diner_pass_reward=0, *, group_items=None, connection=None, bonus_offer="", pickup_bay=None):
+                                  diner_pass_reward=0, *, group_items=None, connection=None, bonus_offer="", pickup_bay=None,
+                                  flyer_proof=""):
         key = normalize_name(customer_key)
         fulfillment_type = str(fulfillment_type or "delivery").strip().lower()
         if fulfillment_type not in ("delivery", "pickup", "instore"):
@@ -594,10 +595,11 @@ class DeliveryStore:
             if entered_code:
                 discount = conn.execute(
                     "SELECT * FROM delivery_discount_codes WHERE code=?", (entered_code,)).fetchone()
-                if not discount and entered_code.startswith(PREFIX):
+                if entered_code == FLYER_ONLY_CODE or (not discount and entered_code.startswith(PREFIX)):
                     partner_discount = True
                     discount_amount, free_meal = check_discount(
-                        conn, entered_code, customer, subtotal, fulfillment_type, items, group_items
+                        conn, entered_code, customer, subtotal, fulfillment_type, items, group_items,
+                        flyer_proof=flyer_proof,
                     )
                     if voucher_code or diner_pass_reward:
                         raise ValueError("Use City Perks on its own, or remove the code to use another reward.")

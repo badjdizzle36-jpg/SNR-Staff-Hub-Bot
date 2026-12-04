@@ -3,7 +3,7 @@ from html import escape
 
 import qrcode
 
-from city_perks import FREE_MEAL, use_policy
+from city_perks import FLYER_ONLY_CODE, FREE_MEAL, use_policy
 
 
 def flyer(offer, url, *, landscape=False):
@@ -24,9 +24,11 @@ def flyer(offer, url, *, landscape=False):
         limits += f" · {cap:,} total claims"
 
     partner = f"Casey’s Diner × {offer['name']}"
+    flyer_only = offer["code"] == FLYER_ONLY_CODE
     if landscape:
-        return birdy_layout(title, subtitle, limits, partner, offer["code"], path, dimension)
+        return birdy_layout(title, subtitle, limits, partner, offer["code"], path, dimension, flyer_only=flyer_only)
     partner_size = min(34, 920 // len(partner) + 5)
+    footer = "Keep this flyer to unlock the offer" if flyer_only else f'Code {escape(offer["code"])}'
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1125" width="900" height="1125"
       role="img" aria-label="{escape(title)} at Casey’s Diner">
       <defs><linearGradient id="back" x2="0.85" y2="1">
@@ -47,13 +49,15 @@ def flyer(offer, url, *, landscape=False):
         </svg>
         <text x="450" y="955" font-size="24" fill="#f0cc8b">{escape(limits)}</text>
         <text x="450" y="1004" font-size="20" fill="#fff1d4">Click &amp; Collect free. Delivery charged separately.</text>
-        <text x="450" y="1047" font-size="20" fill="#fff1d4">Code {offer["code"]}</text>
+        <text x="450" y="1047" font-size="20" fill="#fff1d4">{footer}</text>
       </g></svg>'''.encode()
 
 
 
-def birdy_layout(title, subtitle, limits, partner, code, qr_path, dimension):
+def birdy_layout(title, subtitle, limits, partner, code, qr_path, dimension, *, flyer_only=False):
     partner_size = min(50, 1680 // len(partner) + 8)
+    qr_label = "VIEW OFFER" if flyer_only else "SCAN TO CLAIM"
+    qr_footer = "Scan a printed Tuning Bar flyer to unlock" if flyer_only else f'Code <tspan font-weight="bold">{escape(code)}</tspan>'
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080"
       role="img" aria-label="{escape(title)} at Casey’s Diner">
       <defs>
@@ -72,11 +76,11 @@ def birdy_layout(title, subtitle, limits, partner, code, qr_path, dimension):
         <text x="120" y="781" font-size="37" font-weight="bold">{escape(limits)}</text>
         <text x="120" y="854" font-size="31">Click &amp; Collect free. Delivery charged separately.</text>
         <g text-anchor="middle">
-          <text x="1490" y="199" font-size="37" font-weight="bold" letter-spacing="4" fill="#f0cc8b">SCAN TO CLAIM</text>
+          <text x="1490" y="199" font-size="37" font-weight="bold" letter-spacing="4" fill="#f0cc8b">{qr_label}</text>
           <svg x="1235" y="246" width="510" height="510" viewBox="0 0 {dimension} {dimension}">
             <rect width="{dimension}" height="{dimension}" fill="#fff"/>
             <path d="{qr_path}" fill="#161616" shape-rendering="crispEdges"/>
           </svg>
-          <text x="1490" y="848" font-size="31">Code <tspan font-weight="bold">{escape(code)}</tspan></text>
+          <text x="1490" y="848" font-size="31">{qr_footer}</text>
         </g>
       </g></svg>'''.encode()

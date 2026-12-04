@@ -1,7 +1,7 @@
 """Customer and owner pages for City Perks."""
 from html import escape
 
-from city_perks import CATEGORIES, DEFAULT_CLAIMS, FIXED, FREE_MEAL, MAX_FREE_MEAL, use_policy
+from city_perks import CATEGORIES, DEFAULT_CLAIMS, FIXED, FLYER_ONLY_CODE, FLYER_REQUIRED, FREE_MEAL, MAX_FREE_MEAL, use_policy
 
 
 def headline(offer):
@@ -68,8 +68,9 @@ def directory(offers):
     </section>'''
 
 
-def offer_page(offer):
+def offer_page(offer, *, unlocked=False):
     code = offer["code"]
+    locked = code == FLYER_ONLY_CODE and not unlocked
     if offer["kind"] == FREE_MEAL:
         terms = ("One eligible meal deal per qualifying order. We take the highest-priced eligible meal off your basket. "
                  "Click & Collect is free. Delivery and extra meals are charged normally.")
@@ -79,7 +80,13 @@ def offer_page(offer):
     availability = ""
     if left is not None:
         availability = f'<p role="status">{left:,} claims available</p>' if left else '<p class="notice">All claims are currently taken.</p>'
-    claim = f'<a class="back" href="/perks/{code}/start">Use offer</a>' if left != 0 else ""
+    claim = ""
+    if left != 0:
+        claim = ('<button type="button" class="secondary" disabled>Use offer</button>' if locked
+                 else f'<a class="back" href="/perks/{code}/start">Use offer</a>')
+    access_notice = (f'<p class="notice">{FLYER_REQUIRED}</p>' if locked
+                     else f'<p>Checkout code <strong>{code}</strong></p>')
+    menu_url = "/menu" if locked else f"/menu?perk={code}"
     art = brand_art(offer, "perk-brand-art")
     return f'''<section class="card perks">
       {f'<div class="perk-brand-banner">{art}</div>' if art else ""}
@@ -87,9 +94,9 @@ def offer_page(offer):
       <h1>Casey’s × {escape(offer["name"])}</h1>
       <p class="perk-amount">{headline(offer)}</p>
       <p>{terms} {use_policy(offer)}. Use this offer on its own.</p>{availability}
-      <p>Checkout code <strong>{code}</strong></p>
+      {access_notice}
       <div class="rush-actions">{claim}
-      <a class="back secondary" href="/menu?perk={code}">View meal deals</a>
+      <a class="back secondary" href="{menu_url}">View meal deals</a>
       <a href="/perks">All City Perks</a></div>
       {partner_spotlight(offer)}
     </section>'''
@@ -125,6 +132,8 @@ def dashboard(offers, token, origin, message=""):
     cards = []
     for offer in offers:
         code = offer["code"]
+        flyer_note = (f'<p class="notice">{FLYER_REQUIRED} Re-download and print the flyer to use the private QR. '
+                      'The share link and Birdy image open the public offer page.</p>' if code == FLYER_ONLY_CODE else "")
         actions = (("live", "Publish"), ("paused", "Pause"), ("archived", "Remove from website"))
         buttons = "".join(
             f'<button class="secondary" name="state" value="{state}">{label}</button>'
@@ -139,6 +148,7 @@ def dashboard(offers, token, origin, message=""):
         ad = (f'{headline(offer)} at Casey’s Diner through {offer["name"]}. {policy}. '
               + (f'£{offer["minimum"]:,} minimum food subtotal. ' if offer["kind"] == FIXED else "")
               + (f'{cap:,} total claims. ' if cap is not None else "")
+              + (f'{FLYER_REQUIRED} ' if code == FLYER_ONLY_CODE else "")
               + f'{origin}/perks/{code}')
         reciprocal_ad = (f'{offer["name"]} · {offer["partner_service"]}. Postal {offer["partner_postal"]}. '
                          f'Book with {offer["partner_contact"]} and mention CASEYS.')
@@ -151,6 +161,7 @@ def dashboard(offers, token, origin, message=""):
             {offer["repeat_customers"]:,} customers returned for a paid order without City Perks</p>
           <p>{offer["partner_jobs"]:,} jobs confirmed by the partner</p>
           <p>{policy} · {reserved}</p>
+          {flyer_note}
           <label>Share link <input readonly value="{escape(origin)}/perks/{code}"></label>
           <div class="rush-actions"><a href="/perks/{code}/qr.png" download="{code}-QR.png">Download QR</a>
           <a href="/perks/{code}/flyer.svg" download="{code}-Flyer.svg">Download print flyer</a>
