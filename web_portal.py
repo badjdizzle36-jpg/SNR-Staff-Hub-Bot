@@ -84,7 +84,7 @@ def page(title: str, content: str) -> str:
     if december:
         body_class += " diner-christmas"
     masthead = CHRISTMAS_MASTHEAD if december else ""
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=28"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{html.escape(title)} | Casey’s Diner</title><meta name="theme-color" content="{'#101d19' if december else '#121621'}"><link rel="icon" href="/diner-icon.png?v=brand"><link rel="apple-touch-icon" href="/diner-icon.png?v=brand"><link rel="stylesheet" href="/diner.css?v=29"></head><body class="{body_class}"><main class="wrap">{masthead}{brand_markup}{content}</main></body></html>'''
 
 
 def menu_page() -> str:
@@ -739,15 +739,33 @@ def membership_overview(customer, points):
     </section>'''
 
 
+MEMBERSHIP_CARD_COLOURS = {
+    "Regular": ("#ed3037", "#6e0b14"),
+    "Bronze": ("#d39a58", "#663616"),
+    "Silver": ("#dce2ec", "#596779"),
+    "Gold": ("#ffe69b", "#aa7620"),
+    "Platinum": ("#b8dce6", "#485970"),
+    "Diner VIP": ("#33343a", "#050507"),
+}
+
+
+def membership_card_finish(name: str, gradient_id: str) -> str:
+    light, dark = MEMBERSHIP_CARD_COLOURS[name]
+    return f'''<defs><linearGradient id="{gradient_id}" x2="1" y2="1">
+      <stop stop-color="{light}"/><stop offset=".48" stop-color="{dark}"/>
+      <stop offset="1" stop-color="#050507"/></linearGradient></defs>
+      <rect x="1" y="1" width="318" height="194" rx="19" fill="url(#{gradient_id})" stroke="#dbc38a"/>
+      <path d="M-20 165C70 95 190 58 345 62" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="46"/>
+      <path d="M105 0L320 165M180 0L320 100" stroke="#ffffff" stroke-opacity=".07" stroke-width="18"/>'''
+
+
 def membership_gallery(current: str) -> str:
-    colours = [("#ed3037", "#6e0b14"), ("#d39a58", "#663616"), ("#dce2ec", "#596779"),
-               ("#ffe69b", "#aa7620"), ("#b8dce6", "#485970"), ("#33343a", "#050507")]
     tiles = []
     for index, (name, level) in enumerate(VIP_LEVELS.items()):
-        light, dark = colours[index]
+        finish = membership_card_finish(name, f"tier-{index}")
         ink = "#f7e1a6" if name in ("Regular", "Diner VIP") else "#181818"
         active = name == current
-        art = f'''<svg viewBox="0 0 320 196" role="img" aria-label="{html.escape(name)} premium membership card"><defs><linearGradient id="tier-{index}" x2="1" y2="1"><stop stop-color="{light}"/><stop offset=".48" stop-color="{dark}"/><stop offset="1" stop-color="#050507"/></linearGradient><linearGradient id="metal-{index}" x2="1" y2="1"><stop stop-color="#fff5bd"/><stop offset=".45" stop-color="#b98a2e"/><stop offset="1" stop-color="#f3da84"/></linearGradient></defs><rect x="1" y="1" width="318" height="194" rx="19" fill="url(#tier-{index})" stroke="#dbc38a"/><path d="M-20 165C70 95 190 58 345 62" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="46"/><path d="M105 0L320 165M180 0L320 100" stroke="#ffffff" stroke-opacity=".07" stroke-width="18"/><text x="22" y="30" fill="{ink}" font-family="Arial,sans-serif" font-size="14" font-weight="bold" letter-spacing="2">CASEY’S DINER</text><text x="298" y="29" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="9" font-weight="bold">{html.escape(name).upper()}</text><rect x="23" y="52" width="40" height="31" rx="6" fill="url(#metal-{index})" stroke="#8c6c27"/><path d="M36 52v31m14-31v31M23 67h40" stroke="#8c6c27"/><path d="M75 61q12 7 0 14m7-18q19 11 0 22" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="round"/><text x="22" y="114" fill="{ink}" font-family="monospace" font-size="14" letter-spacing="2.5">••••  ••••  ••••  DINER</text><text x="22" y="142" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBERSHIP LEVEL</text><text x="22" y="160" fill="{ink}" font-family="Arial,sans-serif" font-size="17" font-weight="bold">{html.escape(name).upper()}</text><text x="298" y="172" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="14" font-style="italic" font-weight="bold">DINER CLUB</text><text x="22" y="180" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBER CARD</text></svg>'''
+        art = f'''<svg viewBox="0 0 320 196" role="img" aria-label="{html.escape(name)} premium membership card">{finish}<defs><linearGradient id="metal-{index}" x2="1" y2="1"><stop stop-color="#fff5bd"/><stop offset=".45" stop-color="#b98a2e"/><stop offset="1" stop-color="#f3da84"/></linearGradient></defs><text x="22" y="30" fill="{ink}" font-family="Arial,sans-serif" font-size="14" font-weight="bold" letter-spacing="2">CASEY’S DINER</text><text x="298" y="29" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="9" font-weight="bold">{html.escape(name).upper()}</text><rect x="23" y="52" width="40" height="31" rx="6" fill="url(#metal-{index})" stroke="#8c6c27"/><path d="M36 52v31m14-31v31M23 67h40" stroke="#8c6c27"/><path d="M75 61q12 7 0 14m7-18q19 11 0 22" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="round"/><text x="22" y="114" fill="{ink}" font-family="monospace" font-size="14" letter-spacing="2.5">••••  ••••  ••••  DINER</text><text x="22" y="142" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBERSHIP LEVEL</text><text x="22" y="160" fill="{ink}" font-family="Arial,sans-serif" font-size="17" font-weight="bold">{html.escape(name).upper()}</text><text x="298" y="172" fill="{ink}" text-anchor="end" font-family="Arial,sans-serif" font-size="14" font-style="italic" font-weight="bold">DINER CLUB</text><text x="22" y="180" fill="{ink}" font-family="Arial,sans-serif" font-size="7" letter-spacing="1.5">MEMBER CARD</text></svg>'''
         bonus, delivery = benefit_copy(level)
         badge = '<span class="tier-badge">Your tier</span>' if active else ''
         minimum = level["minimum_sales"]
@@ -989,7 +1007,10 @@ def customer_page(customer: dict, claims: ClaimStore, orders: DeliveryStore, shi
       <div class="quick-welcome"><div><div class="name">{html.escape(customer["display_name"])}’s <em>Diner Account</em></div></div><button type="button" class="membership-link" data-tab-target="visits">{membership["emoji"]} {html.escape(membership["name"])} ›</button></div>
       <div class="quick-content">{banner}
       <div class="app-view active" data-app-view="home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">{christmas_tab_banner("home", christmas)}{recovery}<div id="home-bonus">{daily_bonus if not active_order else ""}</div>{quick_order}{perks_link}
-        <section class="store-card unified-card {'vip-black' if membership['name'] == 'Diner VIP' else ''}" aria-label="Your membership credit card">
+        <section class="store-card unified-card" aria-label="{html.escape(membership['name'])} membership card">
+          <svg class="store-card-finish" viewBox="1 1 318 194" preserveAspectRatio="none" aria-hidden="true">
+            {membership_card_finish(membership["name"], "home-card-finish")}
+          </svg>
           <div class="store-card-top"><span>CASEY’S DINER</span><b>{html.escape(membership["name"]).upper()}</b></div>
           <div class="card-hardware"><span class="card-chip" aria-hidden="true"></span><span class="card-contactless" aria-hidden="true">)))</span></div>
           <div class="card-balance"><strong data-loyalty-balance>{points:,}</strong><span>POINTS FOR DINER PASS</span></div>
