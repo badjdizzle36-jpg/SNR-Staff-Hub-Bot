@@ -164,7 +164,7 @@ def login_page(message: str = "", selected: str = "", registering: bool = False,
         <nav class="diner-auth-tabs" aria-label="Account access">
           <a href="{html.escape(login_url)}"{login_current}>Login</a><a href="{html.escape(register_url)}"{register_current}>Register</a>
         </nav>{notice}{perk_notice}{fields}
-        <a class="diner-home-link" href="/home">← Return to home page</a>
+        <a class="diner-home-link" href="{perk_url("/home", perk_code)}">← Return to home page</a>
         <p class="diner-welcome"><a href="{perk_url("/menu", perk_code)}">View meal deals</a></p>
       </section>''')
 
@@ -1279,15 +1279,16 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             code = offer["code"]
             flyer_only = code == FLYER_ONLY_CODE
             public_offer = f"/perks/{code}"
+            params = parse_qs(query)
             if action == "scan":
-                proof = store.scan_flyer(code, parse_qs(query).get("key", [""])[0])
+                proof = store.scan_flyer(code, params.get("key", [""])[0])
                 if proof:
                     if not admin:
                         store.count_flyer_scan(code)
-                    self.redirect(public_offer,
-                                  f"caseys_flyer_access={proof}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax")
+                    self.redirect(f"{public_offer}?scan=opened",
+                                  f"caseys_flyer_access={proof}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=None; Partitioned")
                 else:
-                    self.redirect(public_offer)
+                    self.redirect(f"{public_offer}?scan=invalid")
                 return
             if action == "brand.webp":
                 image = store.brand_image(code) if offer["partner_package"] == "premium" else None
@@ -1311,14 +1312,14 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 location = perk_url("/account", code, "#order") if self.owner() else perk_url("/login", code)
                 self.redirect(location, self.perk_cookie(code))
             elif action in ("qr.png", "flyer.svg", "birdy.svg"):
-                url = f"{WEBSITE_URL}{public_offer}?from=qr"
+                url = f"{WEBSITE_URL}{public_offer}" + ("" if flyer_only else "?from=qr")
                 if flyer_only and action != "birdy.svg":
                     if not admin:
                         self.send_error(403, "Flyer downloads are available in the City Perks owner dashboard.")
                         return
                     url = f"{WEBSITE_URL}{public_offer}/scan?key={store.flyer_key(code)}"
                 if action in ("flyer.svg", "birdy.svg"):
-                    image, content_type = flyer(offer, url, landscape=action == "birdy.svg"), "image/svg+xml"
+                    image, content_type = flyer(offer, url, public_preview=action == "birdy.svg"), "image/svg+xml"
                 else:
                     with BytesIO() as output:
                         qrcode.make(url).save(output, format="PNG")
@@ -1333,10 +1334,19 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                 self.wfile.write(image)
             else:
                 if not admin:
-                    source = "qr" if not flyer_only and parse_qs(query).get("from") == ["qr"] else "offer"
+                    source = "qr" if not flyer_only and params.get("from") == ["qr"] else "offer"
                     store.count_visit(code, source)
                 unlocked = self.can_use_perk(code)
-                self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(offer, unlocked=unlocked)),
+                scan_notice = ""
+                if flyer_only:
+                    if unlocked and params.get("scan") == ["opened"]:
+                        scan_notice = "Flyer scanned. Your offer is unlocked."
+                    elif not unlocked and params.get("scan") == ["opened"]:
+                        scan_notice = "Your browser couldn’t save the unlock. Open the QR link in Safari or Chrome and continue in that browser."
+                    elif not unlocked and (params.get("scan") == ["invalid"] or params.get("from") == ["qr"]):
+                        scan_notice = "This QR link doesn’t unlock the offer. Ask Tuning Bar for an updated print flyer."
+                self.send_html(200, page("City Perks offer", city_perks_portal.offer_page(
+                    offer, unlocked=unlocked, signed_in=bool(self.owner()), scan_notice=scan_notice)),
                                self.perk_cookie(code) if not admin and unlocked else None)
 
         def save_perks_branding(self):
@@ -2061,7 +2071,14 @@ setInterval(async()=>{if (location.hash === "#arcade") return;try{const r=await 
                 self.end_headers()
                 self.wfile.write(data)
             elif path == "/home":
-                self.send_html(200, page("Casey’s Diner", '<section class="card diner-home"><h1>Welcome to Casey’s Diner</h1><p>Sign in to order food or use your loyalty points.</p><a class="back" href="/menu">View meal deals</a> <a class="back" href="/login">Log in</a> <a class="back" href="/login?tab=register">Register</a></section>'))
+                partner = self.requested_perk(parse_qs(parsed.query).get("perk", [""])[0])
+                code = partner["code"] if partner and partner["state"] == "live" else ""
+                self.send_html(200, page("Casey’s Diner", f'''<section class="card diner-home">
+                  <h1>Welcome to Casey’s Diner</h1><p>Sign in to order food or use your loyalty points.</p>
+                  <a class="back" href="{perk_url("/menu", code)}">View meal deals</a>
+                  <a class="back" href="{perk_url("/login", code)}">Log in</a>
+                  <a class="back" href="{html.escape(perk_url("/login?tab=register", code))}">Sign up</a>
+                </section>'''))
             elif path in ("/diner-icon.png", "/favicon.ico", "/snr-logo.png", "/snr-logo.jpg"):
                 data = Path(__file__).with_name("diner-icon.png").read_bytes()
                 self.send_response(200)

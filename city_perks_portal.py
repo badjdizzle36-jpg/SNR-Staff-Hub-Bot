@@ -68,7 +68,7 @@ def directory(offers):
     </section>'''
 
 
-def offer_page(offer, *, unlocked=False):
+def offer_page(offer, *, unlocked=False, signed_in=False, scan_notice=""):
     code = offer["code"]
     locked = code == FLYER_ONLY_CODE and not unlocked
     if offer["kind"] == FREE_MEAL:
@@ -86,17 +86,25 @@ def offer_page(offer, *, unlocked=False):
                  else f'<a class="back" href="/perks/{code}/start">Use offer</a>')
     access_notice = (f'<p class="notice">{FLYER_REQUIRED}</p>' if locked
                      else f'<p>Checkout code <strong>{code}</strong></p>')
-    menu_url = "/menu" if locked else f"/menu?perk={code}"
+    perk_query = "" if locked or left == 0 else f"?perk={code}"
+    home_url = "/account" if signed_in else f"/home{perk_query}"
+    signup_url = f"/login?tab=register&amp;perk={code}" if perk_query else "/login?tab=register"
+    account_links = ("" if signed_in else f'<a class="back secondary" href="/login{perk_query}">Log in</a>'
+                     f'<a class="back secondary" href="{signup_url}">Sign up</a>')
+    scan_feedback = f'<p class="notice" role="status">{escape(scan_notice)}</p>' if scan_notice else ""
     art = brand_art(offer, "perk-brand-art")
     return f'''<section class="card perks">
+      <nav class="rush-actions" aria-label="Casey’s Diner">
+        <a class="back secondary" href="{home_url}">Home</a>{account_links}
+      </nav>
       {f'<div class="perk-brand-banner">{art}</div>' if art else ""}
       <p class="label">Casey’s City Perks · {escape(offer["category"])}</p>
       <h1>Casey’s × {escape(offer["name"])}</h1>
       <p class="perk-amount">{headline(offer)}</p>
       <p>{terms} {use_policy(offer)}. Use this offer on its own.</p>{availability}
-      {access_notice}
+      {scan_feedback}{access_notice}
       <div class="rush-actions">{claim}
-      <a class="back secondary" href="{menu_url}">View meal deals</a>
+      <a class="back secondary" href="/menu{perk_query}">View meal deals</a>
       <a href="/perks">All City Perks</a></div>
       {partner_spotlight(offer)}
     </section>'''
@@ -164,7 +172,7 @@ def dashboard(offers, token, origin, message=""):
           {flyer_note}
           <label>Share link <input readonly value="{escape(origin)}/perks/{code}"></label>
           <div class="rush-actions"><a href="/perks/{code}/qr.png" download="{code}-QR.png">Download QR</a>
-          <a href="/perks/{code}/flyer.svg" download="{code}-Flyer.svg">Download print flyer</a>
+          <button type="button" class="secondary" data-perk-flyer="/perks/{code}/flyer.svg" data-filename="{code}-Print-Flyer.png">Download print flyer · 1920 × 1080</button>
           <button type="button" class="secondary" data-perk-flyer="/perks/{code}/birdy.svg" data-filename="{code}-Birdy.png">Download Birdy PNG · 1920 × 1080</button>
           <span role="status"></span></div>
           <details><summary>Birdy copy</summary><p><label>Free meal or discount announcement
