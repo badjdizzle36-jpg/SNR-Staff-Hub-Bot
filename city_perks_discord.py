@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 
 import discord
 
-from city_perks import DEFAULT_CLAIMS, FREE_MEAL, MAX_FREE_MEAL
+from city_perks import DEFAULT_CLAIMS, FREE_MEAL, MAX_FREE_MEAL, use_policy
 from city_perks_portal import headline
 
 
@@ -15,10 +15,13 @@ def summary(store):
         return embed
     embed.description = "Share the partner link or QR from the website dashboard. Visits are page opens."
     for offer in offers[:12]:
-        stats = (f'{offer["free_completed"]:,} completed · {offer["claimed"]:,}/{offer["claim_limit"]:,} used or reserved'
-                 if offer["kind"] == FREE_MEAL else f'{offer["first_orders"]:,} first paid')
+        stats = (f'{offer["free_completed"]:,} free meals completed'
+                 if offer["kind"] == FREE_MEAL else f'{offer["paid_redemptions"]:,} paid redemptions')
+        cap = offer["claim_limit"]
+        reserved = f'{offer["claimed"]:,}/{cap:,} reserved or completed' if cap is not None else "No total cap"
         embed.add_field(name=f'{offer["code"]} · {offer["state"].title()}',
                         value=f'{discord.utils.escape_markdown(offer["name"])} · {headline(offer)}\n'
+                              f'{use_policy(offer)} · {reserved}\n'
                               f'{offer["visits"]:,} visits · {stats} · '
                               f'{offer["repeat_customers"]:,} paid returns · {offer["partner_jobs"]:,} partner jobs',
                         inline=False)
@@ -103,6 +106,29 @@ class PartnerPromotion(discord.ui.Modal, title="Partner promotion and paid jobs"
                                                 view=self.panel)
 
 
+class CampaignLimits(discord.ui.Modal, title="City Perks usage limits"):
+    code = discord.ui.TextInput(label="Campaign code", max_length=20)
+    audience = discord.ui.TextInput(label="Audience: first or all", placeholder="all includes returning customers", max_length=5)
+    per_account = discord.ui.TextInput(label="Uses per account", default="1", max_length=7)
+    total = discord.ui.TextInput(label="Total cap (blank for uncapped discounts)", required=False, max_length=7)
+
+    def __init__(self, panel):
+        super().__init__()
+        self.panel = panel
+
+    async def on_submit(self, interaction):
+        if not await self.panel.require_owner(interaction):
+            return
+        try:
+            self.panel.store.save_limits(self.code.value, self.audience.value.strip().lower(),
+                                          self.per_account.value, self.total.value)
+        except ValueError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+            return
+        await interaction.response.edit_message(content="Usage limits saved.", embed=summary(self.panel.store),
+                                                view=self.panel)
+
+
 class CampaignVisibility(discord.ui.Modal, title="Change campaign visibility"):
     code = discord.ui.TextInput(label="Campaign code", placeholder="CP-MECHANIC", max_length=20)
     state = discord.ui.TextInput(label="Visibility", placeholder="live, paused, draft or archived", max_length=10)
@@ -168,6 +194,11 @@ class CityPerksView(discord.ui.View):
     async def promotion(self, interaction, button):
         if await self.require_owner(interaction):
             await interaction.response.send_modal(PartnerPromotion(self))
+
+    @discord.ui.button(label="Usage limits", style=discord.ButtonStyle.primary, row=1)
+    async def limits(self, interaction, button):
+        if await self.require_owner(interaction):
+            await interaction.response.send_modal(CampaignLimits(self))
 
     @discord.ui.button(label="Refresh stats", style=discord.ButtonStyle.secondary)
     async def refresh(self, interaction, button):

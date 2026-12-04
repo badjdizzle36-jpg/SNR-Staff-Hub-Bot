@@ -3,10 +3,10 @@ from html import escape
 
 import qrcode
 
-from city_perks import FREE_MEAL
+from city_perks import FREE_MEAL, use_policy
 
 
-def flyer(offer, url):
+def flyer(offer, url, *, landscape=False):
     qr = qrcode.QRCode(border=4)
     qr.add_data(url)
     qr.make(fit=True)
@@ -15,12 +15,17 @@ def flyer(offer, url):
     dimension = len(matrix)
     is_free = offer["kind"] == FREE_MEAL
     amount = offer["amount"]
-    title = "FIRST MEAL FREE" if is_free else f"£{amount:,} OFF"
+    title = ("FIRST MEAL FREE" if offer["first_order_only"] else "FREE MEAL DEAL") if is_free else f"£{amount:,} OFF"
     subtitle = (f"One meal deal, up to £{amount:,}" if is_free
-                else f'Your first order over a £{offer["minimum"]:,} food minimum')
-    limits = (f'{offer["claim_limit"]:,} claims available during the trial' if is_free else
-              "Valid on your first qualifying order")
+                else f'On food orders of £{offer["minimum"]:,} or more')
+    cap = offer["claim_limit"]
+    limits = use_policy(offer)
+    if cap is not None:
+        limits += f" · {cap:,} total claims"
+
     partner = f"Casey’s Diner × {offer['name']}"
+    if landscape:
+        return birdy_layout(title, subtitle, limits, partner, offer["code"], path, dimension)
     partner_size = min(34, 920 // len(partner) + 5)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1125" width="900" height="1125"
       role="img" aria-label="{escape(title)} at Casey’s Diner">
@@ -41,6 +46,37 @@ def flyer(offer, url):
           <path d="{path}" fill="#161616" shape-rendering="crispEdges"/>
         </svg>
         <text x="450" y="955" font-size="24" fill="#f0cc8b">{escape(limits)}</text>
-        <text x="450" y="1004" font-size="20" fill="#fff1d4">New customers only. Click &amp; Collect free. Delivery charged separately.</text>
+        <text x="450" y="1004" font-size="20" fill="#fff1d4">Click &amp; Collect free. Delivery charged separately.</text>
         <text x="450" y="1047" font-size="20" fill="#fff1d4">Code {offer["code"]}</text>
+      </g></svg>'''.encode()
+
+
+
+def birdy_layout(title, subtitle, limits, partner, code, qr_path, dimension):
+    partner_size = min(50, 1680 // len(partner) + 8)
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080"
+      role="img" aria-label="{escape(title)} at Casey’s Diner">
+      <defs>
+        <linearGradient id="back" x2="1" y2=".85">
+          <stop stop-color="#40202e"/><stop offset=".55" stop-color="#143532"/><stop offset="1" stop-color="#12211f"/>
+        </linearGradient>
+      </defs>
+      <rect width="1920" height="1080" fill="url(#back)"/>
+      <rect x="40" y="40" width="1840" height="1000" rx="34" fill="none" stroke="#d1ac73" stroke-width="3"/>
+      <path d="M120 294H1070M120 684H1070M1138 138V944" stroke="#d1ac73" stroke-width="2" opacity=".8"/>
+      <g font-family="Arial, sans-serif" fill="#fff1d4">
+        <text x="120" y="176" font-size="31" font-weight="bold" letter-spacing="7" fill="#f0cc8b">CASEY’S CITY PERKS</text>
+        <text x="120" y="244" font-size="{partner_size}" font-weight="bold">{escape(partner)}</text>
+        <text x="120" y="467" font-family="Georgia, serif" font-weight="bold" font-size="92">{escape(title)}</text>
+        <text x="120" y="558" font-size="44" fill="#f0cc8b">{escape(subtitle)}</text>
+        <text x="120" y="781" font-size="37" font-weight="bold">{escape(limits)}</text>
+        <text x="120" y="854" font-size="31">Click &amp; Collect free. Delivery charged separately.</text>
+        <g text-anchor="middle">
+          <text x="1490" y="199" font-size="37" font-weight="bold" letter-spacing="4" fill="#f0cc8b">SCAN TO CLAIM</text>
+          <svg x="1235" y="246" width="510" height="510" viewBox="0 0 {dimension} {dimension}">
+            <rect width="{dimension}" height="{dimension}" fill="#fff"/>
+            <path d="{qr_path}" fill="#161616" shape-rendering="crispEdges"/>
+          </svg>
+          <text x="1490" y="848" font-size="31">Code <tspan font-weight="bold">{escape(code)}</tspan></text>
+        </g>
       </g></svg>'''.encode()

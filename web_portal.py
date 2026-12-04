@@ -330,7 +330,7 @@ def home_order_status(active, service_mode, fee, ordering_configured):
 
 def city_perks_feature(offers):
     available = [offer for offer in offers
-                 if offer["kind"] != FREE_MEAL or offer["claimed"] < offer["claim_limit"]]
+                 if offer["claim_limit"] is None or offer["claimed"] < offer["claim_limit"]]
     if len(available) == 1:
         offer = available[0]
         update = f'Live now · {html.escape(offer["name"])} · {city_perks_portal.headline(offer)}'
@@ -1250,10 +1250,10 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
             if path == "/perks":
                 self.send_html(200, page("City Perks", city_perks_portal.directory(store.list(public=True))))
                 return
-            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png|flyer[.]svg))?", path)
+            match = re.fullmatch(r"/perks/(CP-[A-Z0-9][A-Z0-9-]{1,16})(?:/(start|qr[.]png|flyer[.]svg|birdy[.]svg))?", path)
             offer = store.get(match[1]) if match else None
             action = match[2] if match else None
-            if not offer or (offer["state"] != "live" and not (admin and action in ("qr.png", "flyer.svg"))):
+            if not offer or (offer["state"] != "live" and not (admin and action in ("qr.png", "flyer.svg", "birdy.svg"))):
                 self.send_html(404, page("City Perks", '<section class="card"><h1>This offer is unavailable</h1><a class="back" href="/perks">View City Perks</a></section>'))
                 return
             code = offer["code"]
@@ -1262,10 +1262,10 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                     store.count_start(code)
                 location = perk_url("/account", code, "#order") if self.owner() else perk_url("/login", code)
                 self.redirect(location, self.perk_cookie(code))
-            elif action in ("qr.png", "flyer.svg"):
+            elif action in ("qr.png", "flyer.svg", "birdy.svg"):
                 url = f"{WEBSITE_URL}/perks/{code}?from=qr"
-                if action == "flyer.svg":
-                    image, content_type = flyer(offer, url), "image/svg+xml"
+                if action in ("flyer.svg", "birdy.svg"):
+                    image, content_type = flyer(offer, url, landscape=action == "birdy.svg"), "image/svg+xml"
                 else:
                     with BytesIO() as output:
                         qrcode.make(url).save(output, format="PNG")
@@ -1306,6 +1306,8 @@ def start_web_server(db: SNRDatabase, port: int) -> ThreadingHTTPServer:
                                claim_limit=data.get("claim_limit"))
                 elif path == "/perks/manage/partner":
                     store.save_partner_promo(*(data.get(field, "") for field in ("code", "service", "postal", "contact", "jobs")))
+                elif path == "/perks/manage/limits":
+                    store.save_limits(*(data.get(field, "") for field in ("code", "audience", "per_customer", "total")))
                 elif path == "/perks/manage/state":
                     store.set_state(data.get("code", ""), data.get("state", ""))
                 elif path == "/perks/manage/logout":

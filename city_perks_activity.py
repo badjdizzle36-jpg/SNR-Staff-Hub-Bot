@@ -50,6 +50,8 @@ def record_order(conn, code, kind, order_id, discount, total):
 def record_paid_return(conn, order):
     if order["price"] <= order["delivery_fee"]:
         return
+    if conn.execute("SELECT 1 FROM city_perks WHERE code=?", (order["discount_code"],)).fetchone():
+        return
     campaign = conn.execute("""
         SELECT o.discount_code FROM web_delivery_orders o
         JOIN city_perks p ON p.code=o.discount_code
@@ -59,7 +61,8 @@ def record_paid_return(conn, order):
         AND NOT EXISTS (
             SELECT 1 FROM web_delivery_orders r
             WHERE r.customer_key=o.customer_key AND r.status='paid' AND r.id>o.id AND r.id<?
-            AND r.price>r.delivery_fee)
+            AND r.price>r.delivery_fee AND NOT EXISTS (
+                SELECT 1 FROM city_perks rp WHERE rp.code=r.discount_code))
         ORDER BY o.id LIMIT 1
     """, (order["customer_key"], order["id"], order["id"])).fetchone()
     if campaign:

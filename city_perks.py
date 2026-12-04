@@ -16,9 +16,15 @@ FIXED = "fixed"
 MAX_FREE_MEAL = 1000
 DEFAULT_CLAIMS = 10
 
-CLAIMS_SQL = """SELECT COUNT(*) FROM city_perks_free_claims c
-    JOIN web_delivery_orders o ON o.id=c.order_id
-    WHERE c.code={code} AND o.status NOT IN ('cancelled','wasted_journey')"""
+CLAIMS_SQL = """SELECT COUNT(*) FROM web_delivery_orders
+    WHERE discount_code={code} AND discount_amount>0 AND status NOT IN ('cancelled','wasted_journey')"""
+
+
+def use_policy(offer):
+    if offer["first_order_only"]:
+        return "First Casey’s order only"
+    count = offer["uses_per_customer"]
+    return f'{count:,} {"use" if count == 1 else "uses"} per account'
 
 
 def campaign_code(value):
@@ -35,18 +41,32 @@ def is_first_order(conn, customer):
     ).fetchone()
 
 
+def usage_error(conn, offer, customer):
+    if offer["first_order_only"]:
+        if not is_first_order(conn, customer):
+            return "This code is for your first Casey’s order. Remove it to order at the usual price."
+    else:
+        used = conn.execute(CLAIMS_SQL.format(code="?") + " AND customer_key=?",
+                            (offer["code"], customer["customer_key"])).fetchone()[0]
+        if used >= offer["uses_per_customer"]:
+            return "You’ve reached your personal limit for this code. Remove it to order at the usual price."
+    if offer["claim_limit"] is not None:
+        reserved = conn.execute(CLAIMS_SQL.format(code="?"), (offer["code"],)).fetchone()[0]
+        if reserved >= offer["claim_limit"]:
+            return "All claims for this offer are currently taken. Remove the code to continue."
+    return ""
+
+
 def check_discount(conn, code, customer, subtotal, fulfillment, items, group_items):
     offer = conn.execute("SELECT * FROM city_perks WHERE code=? AND state='live'", (code,)).fetchone()
     if not offer:
         raise ValueError("That City Perks offer is currently unavailable. Remove the code to order without it.")
     if fulfillment not in ("pickup", "delivery") or group_items is not None:
         raise ValueError("City Perks applies to individual pickup and delivery orders.")
-    if not is_first_order(conn, customer):
-        raise ValueError("City Perks is for your first order. Remove the code to continue.")
+    error = usage_error(conn, offer, customer)
+    if error:
+        raise ValueError(error)
     if offer["kind"] == FREE_MEAL:
-        reserved = conn.execute(CLAIMS_SQL.format(code="?"), (code,)).fetchone()[0]
-        if reserved >= offer["claim_limit"]:
-            raise ValueError("All free meal claims for this partner are currently taken. Remove the code to continue.")
         eligible = [item["unit_price"] for item in items if 0 < item["unit_price"] <= offer["amount"]]
         if not eligible:
             raise ValueError(f'Choose a meal deal priced up to £{offer["amount"]:,} to use this offer.')
@@ -72,6 +92,8 @@ class CityPerks:
                 for column, definition in (
                     ("kind", "TEXT NOT NULL DEFAULT 'fixed'"),
                     ("claim_limit", "INTEGER"),
+                    ("first_order_only", "INTEGER NOT NULL DEFAULT 1"),
+                    ("uses_per_customer", "INTEGER NOT NULL DEFAULT 1"),
                     ("partner_service", "TEXT NOT NULL DEFAULT ''"),
                     ("partner_postal", "TEXT NOT NULL DEFAULT ''"),
                     ("partner_contact", "TEXT NOT NULL DEFAULT ''"),
@@ -93,11 +115,7 @@ class CityPerks:
         if offer["state"] != "live":
             return offer, "This City Perks offer is no longer available."
         with closing(self.db.connect()) as conn:
-            if not is_first_order(conn, customer):
-                return offer, "This code is for your first Casey’s order. Remove it to order at the usual price."
-        if offer["kind"] == FREE_MEAL and offer["claimed"] >= offer["claim_limit"]:
-            return offer, "All free meal claims for this partner are currently taken. Remove the code to continue."
-        return offer, ""
+            return offer, usage_error(conn, offer, customer)
 
     def get(self, code):
         with closing(self.db.connect()) as conn:
@@ -116,12 +134,13 @@ class CityPerks:
                   (SELECT COUNT(*) FROM web_delivery_orders o
                    WHERE o.discount_code=p.code AND o.status='paid' AND NOT EXISTS (
                        SELECT 1 FROM city_perks_free_claims c WHERE c.order_id=o.id
-                   )) AS first_orders,
-                  (SELECT COUNT(*) FROM web_delivery_orders o
+                   )) AS paid_redemptions,
+                  (SELECT COUNT(DISTINCT o.customer_key) FROM web_delivery_orders o
                    WHERE o.discount_code=p.code AND o.status='paid' AND EXISTS (
                       SELECT 1 FROM web_delivery_orders r
                       WHERE r.customer_key=o.customer_key AND r.status='paid' AND r.id>o.id
                         AND r.price>r.delivery_fee
+                        AND NOT EXISTS (SELECT 1 FROM city_perks rp WHERE rp.code=r.discount_code)
                    )) AS repeat_customers
                 FROM city_perks p ORDER BY p.state='archived', p.name
             """).fetchall()
@@ -161,7 +180,8 @@ class CityPerks:
                 ).fetchone()[0]:
                     raise ValueError("The cap cannot be lower than reserved and completed claims.")
                 if not conn.execute("""
-                    UPDATE city_perks SET name=?,category=?,amount=?,minimum=?,claim_limit=?
+                    UPDATE city_perks SET name=?,category=?,amount=?,minimum=?,
+                        claim_limit=CASE WHEN kind='free_meal' THEN ? ELSE claim_limit END
                     WHERE code=? AND kind=?
                 """, (name, category, amount, minimum, claim_limit, code, kind)).rowcount:
                     raise ValueError("Campaign not found for this offer type. Use its matching edit form.")
@@ -169,6 +189,34 @@ class CityPerks:
                      else f"£{amount:,} off · £{minimum:,} food minimum")
             activity.record(conn, code, "created" if create else "edited", terms)
         return code
+
+    def save_limits(self, code, audience, per_customer, total):
+        code = campaign_code(code)
+        if audience not in ("first", "all"):
+            raise ValueError("Choose first orders or all customers.")
+        try:
+            per_customer = 1 if audience == "first" else int(per_customer)
+            total = int(total) if str(total).strip() else None
+        except (TypeError, ValueError):
+            raise ValueError("Enter whole numbers for campaign limits.") from None
+        if not 1 <= per_customer <= 1_000_000 or (total is not None and not 1 <= total <= 1_000_000):
+            raise ValueError("Limits must be between 1 and 1,000,000.")
+        with closing(self.db.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            offer = conn.execute("SELECT kind FROM city_perks WHERE code=?", (code,)).fetchone()
+            if not offer:
+                raise ValueError("Campaign not found.")
+            if offer["kind"] == FREE_MEAL and (total is None or total > 1000):
+                raise ValueError("Free meal offers need a total cap between 1 and 1,000.")
+            used = conn.execute(CLAIMS_SQL.format(code="?"), (code,)).fetchone()[0]
+            if total is not None and total < used:
+                raise ValueError(f"This offer already has {used:,} reserved or completed uses.")
+            first_order_only = audience == "first"
+            conn.execute("""UPDATE city_perks SET first_order_only=?,uses_per_customer=?,claim_limit=?
+                WHERE code=?""", (first_order_only, per_customer, total, code))
+            policy = use_policy({"first_order_only": first_order_only, "uses_per_customer": per_customer})
+            cap = f"{total:,} total uses" if total is not None else "No campaign-wide cap"
+            activity.record(conn, code, "edited", f"{policy} · {cap}")
 
     def save_partner_promo(self, code, service, postal, contact, jobs):
         code = campaign_code(code)

@@ -1,13 +1,15 @@
 """Customer and owner pages for City Perks."""
 from html import escape
 
-from city_perks import CATEGORIES, DEFAULT_CLAIMS, FIXED, FREE_MEAL, MAX_FREE_MEAL
+from city_perks import CATEGORIES, DEFAULT_CLAIMS, FIXED, FREE_MEAL, MAX_FREE_MEAL, use_policy
 
 
 def headline(offer):
     amount = offer["amount"]
-    return (f"First meal free up to £{amount:,}" if offer["kind"] == FREE_MEAL
-            else f"£{amount:,} off your first order")
+    is_first = offer["first_order_only"]
+    if offer["kind"] == FREE_MEAL:
+        return f'{"First meal free" if is_first else "Free meal deal"} up to £{amount:,}'
+    return f'£{amount:,} off {"your first order" if is_first else "a qualifying order"}'
 
 
 def partner_spotlight(offer):
@@ -35,7 +37,7 @@ def directory(offers):
     cards = "".join(campaign_card(offer) for offer in offers)
     return f'''<section class="card perks">
       <h1>Casey’s City Perks</h1>
-      <p>First-order offers from Casey’s Diner and local businesses in Unmatched.</p>
+      <p>Offers from Casey’s Diner and local businesses in Unmatched.</p>
       <div class="perk-grid">{cards or '<p class="notice">There are no live partner offers right now.</p>'}</div>
       <a class="back" href="/menu">View meal deals</a>
     </section>'''
@@ -44,21 +46,20 @@ def directory(offers):
 def offer_page(offer):
     code = offer["code"]
     if offer["kind"] == FREE_MEAL:
-        left = max(0, offer["claim_limit"] - offer["claimed"])
-        terms = ("One eligible meal deal per new customer. We take the highest-priced eligible meal off your basket. "
-                 "Click & Collect is free. Delivery and extra meals are charged normally. Use this offer on its own.")
-        availability = f'<p role="status">{left:,} claims available</p>' if left else '<p class="notice">All claims are currently taken.</p>'
+        terms = ("One eligible meal deal per qualifying order. We take the highest-priced eligible meal off your basket. "
+                 "Click & Collect is free. Delivery and extra meals are charged normally.")
     else:
-        left = None
-        terms = (f'Spend £{offer["minimum"]:,} or more on food for pickup or delivery. '
-                 'Available on an individual first purchase. Use this offer on its own.')
-        availability = ""
+        terms = f'Spend £{offer["minimum"]:,} or more on food for pickup or delivery.'
+    left = max(0, offer["claim_limit"] - offer["claimed"]) if offer["claim_limit"] is not None else None
+    availability = ""
+    if left is not None:
+        availability = f'<p role="status">{left:,} claims available</p>' if left else '<p class="notice">All claims are currently taken.</p>'
     claim = f'<a class="back" href="/perks/{code}/start">Use offer</a>' if left != 0 else ""
     return f'''<section class="card perks">
       <p class="label">Casey’s City Perks · {escape(offer["category"])}</p>
       <h1>Casey’s × {escape(offer["name"])}</h1>
       <p class="perk-amount">{headline(offer)}</p>
-      <p>{terms}</p>{availability}
+      <p>{terms} {use_policy(offer)}. Use this offer on its own.</p>{availability}
       <p>Checkout code <strong>{code}</strong></p>
       <div class="rush-actions">{claim}
       <a class="back secondary" href="/menu?perk={code}">View meal deals</a>
@@ -103,11 +104,14 @@ def dashboard(offers, token, origin, message=""):
             for state, label in actions
             if state != offer["state"] and (offer["state"] != "archived" or state == "live")
         )
-        stats = (f'{offer["free_completed"]:,} free meals completed · {offer["claimed"]:,}/{offer["claim_limit"]:,} claims used or reserved'
-                 if offer["kind"] == FREE_MEAL else f'{offer["first_orders"]:,} first paid orders')
-        ad = (f'{headline(offer)} at Casey’s Diner through {offer["name"]}. '
-              + (f'First {offer["claim_limit"]} eligible customers. Collection free, delivery extra. '
-                 if offer["kind"] == FREE_MEAL else f'£{offer["minimum"]:,} minimum food subtotal. ')
+        stats = (f'{offer["free_completed"]:,} free meals completed' if offer["kind"] == FREE_MEAL
+                 else f'{offer["paid_redemptions"]:,} paid redemptions')
+        cap = offer["claim_limit"]
+        reserved = f'{offer["claimed"]:,}/{cap:,} used or reserved' if cap is not None else "No total cap"
+        policy = use_policy(offer)
+        ad = (f'{headline(offer)} at Casey’s Diner through {offer["name"]}. {policy}. '
+              + (f'£{offer["minimum"]:,} minimum food subtotal. ' if offer["kind"] == FIXED else "")
+              + (f'{cap:,} total claims. ' if cap is not None else "")
               + f'{origin}/perks/{code}')
         reciprocal_ad = (f'{offer["name"]} · {offer["partner_service"]}. Postal {offer["partner_postal"]}. '
                          f'Book with {offer["partner_contact"]} and mention CASEYS.')
@@ -117,12 +121,13 @@ def dashboard(offers, token, origin, message=""):
           <p class="label">{offer["state"].capitalize()} · {escape(offer["category"])}</p>
           <h2>{escape(offer["name"])}</h2>
           <p>{offer["visits"]:,} offer page visits · {stats} ·
-            {offer["repeat_customers"]:,} customers returned for a paid web order</p>
+            {offer["repeat_customers"]:,} customers returned for a paid order without City Perks</p>
           <p>{offer["partner_jobs"]:,} jobs confirmed by the partner</p>
+          <p>{policy} · {reserved}</p>
           <label>Share link <input readonly value="{escape(origin)}/perks/{code}"></label>
           <div class="rush-actions"><a href="/perks/{code}/qr.png" download="{code}-QR.png">Download QR</a>
           <a href="/perks/{code}/flyer.svg" download="{code}-Flyer.svg">Download print flyer</a>
-          <button type="button" class="secondary" data-perk-flyer="/perks/{code}/flyer.svg" data-filename="{code}-Birdy.png">Download Birdy PNG</button>
+          <button type="button" class="secondary" data-perk-flyer="/perks/{code}/birdy.svg" data-filename="{code}-Birdy.png">Download Birdy PNG · 1920 × 1080</button>
           <span role="status"></span></div>
           <details><summary>Birdy copy</summary><p><label>Free meal or discount announcement
           <textarea readonly>{escape(ad)}</textarea></label></p>{reciprocal_copy}</details>
@@ -136,6 +141,25 @@ def dashboard(offers, token, origin, message=""):
               <label>Public in-city booking contact<input name="contact" maxlength="100" value="{escape(offer["partner_contact"])}"></label>
               <label>Partner-confirmed paid jobs<input name="jobs" type="number" min="0" max="1000000" value="{offer["partner_jobs"]}"></label>
             </div><button type="submit">Save partner promotion</button>
+          </form></details>
+          <details><summary>Usage limits</summary>
+          <form method="post" action="/perks/manage/limits">{hidden}<input type="hidden" name="code" value="{code}">
+            <div class="perk-fields">
+              <label>Who can use this code?
+                <select name="audience">
+                  <option value="first" {"selected" if offer["first_order_only"] else ""}>First Casey’s order only</option>
+                  <option value="all" {"" if offer["first_order_only"] else "selected"}>New and returning customers</option>
+                </select>
+              </label>
+              <label>Uses per account<input name="per_customer" type="number" min="1" max="1000000"
+                value="{offer["uses_per_customer"]}"></label>
+              <label>Total campaign cap<input name="total" type="number" min="1"
+                max="{1000 if offer["kind"] == FREE_MEAL else 1000000}" value="{cap if cap is not None else ''}"
+                {"required" if offer["kind"] == FREE_MEAL else 'placeholder="Blank means no total cap"'}></label>
+            </div>
+            <p>First-order offers allow one use per account. Open orders reserve a use and cancellations release it.
+              Past completed redemptions count towards the limits.</p>
+            <button type="submit">Save usage limits</button>
           </form></details>
           <details><summary>Edit offer</summary>
           <form method="post" action="/perks/manage/edit">{hidden}{campaign_fields(offer)}

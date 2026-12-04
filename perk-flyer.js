@@ -10,8 +10,8 @@ document.addEventListener("click", async event => {
     art.src = button.dataset.perkFlyer;
     await art.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = art.naturalWidth * 2;
-    canvas.height = art.naturalHeight * 2;
+    canvas.width = art.naturalWidth;
+    canvas.height = art.naturalHeight;
     canvas.getContext("2d").drawImage(art, 0, 0, canvas.width, canvas.height);
     const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
     if (!png) throw new Error("PNG export unavailable");
